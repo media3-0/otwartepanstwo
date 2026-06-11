@@ -3,17 +3,20 @@ const auth0 = require("auth0-js");
 const history = require("./history");
 
 const ADMIN_EMAILS = process.env.ADMIN_EMAILS ? process.env.ADMIN_EMAILS.split(",") : [];
+const hasAuth0Config = Boolean(process.env.AUTH0_DOMAIN && process.env.AUTH0_CLIENTID && process.env.AUTH0_REDIRECT);
 
 class Auth {
   constructor() {
-    this.auth0 = new auth0.WebAuth({
-      domain: process.env.AUTH0_DOMAIN,
-      clientID: process.env.AUTH0_CLIENTID,
-      redirectUri: process.env.AUTH0_REDIRECT,
-      audience: `https://${process.env.AUTH0_DOMAIN}/userinfo`,
-      responseType: "token id_token",
-      scope: "openid email"
-    });
+    this.auth0 = hasAuth0Config
+      ? new auth0.WebAuth({
+          domain: process.env.AUTH0_DOMAIN,
+          clientID: process.env.AUTH0_CLIENTID,
+          redirectUri: process.env.AUTH0_REDIRECT,
+          audience: `https://${process.env.AUTH0_DOMAIN}/userinfo`,
+          responseType: "token id_token",
+          scope: "openid email"
+        })
+      : null;
 
     this.login = this.login.bind(this);
     this.logout = this.logout.bind(this);
@@ -22,11 +25,24 @@ class Auth {
     this.email = null;
   }
 
+  isConfigured() {
+    return Boolean(this.auth0);
+  }
+
   login() {
+    if (!this.auth0) {
+      return;
+    }
+
     this.auth0.authorize();
   }
 
   handleAuthentication() {
+    if (!this.auth0) {
+      history.replace("/");
+      return;
+    }
+
     this.auth0.parseHash((err, authResult) => {
       if (authResult && authResult.accessToken && authResult.idToken) {
         this.setSession(authResult);
@@ -56,12 +72,17 @@ class Auth {
     localStorage.removeItem("id_token");
     localStorage.removeItem("expires_at");
     localStorage.removeItem("email");
+    localStorage.removeItem("isAdmin");
 
     history.replace("/");
   }
 
   isAuthenticated() {
-    let expiresAt = JSON.parse(localStorage.getItem("expires_at"));
+    if (!this.auth0) {
+      return false;
+    }
+
+    let expiresAt = JSON.parse(localStorage.getItem("expires_at") || "0");
     return new Date().getTime() < expiresAt;
   }
 
@@ -75,7 +96,7 @@ class Auth {
 
   isAdmin(callback) {
     const email = localStorage.getItem("email");
-    return ADMIN_EMAILS.includes(email);
+    return this.isAuthenticated() && ADMIN_EMAILS.includes(email);
   }
 }
 

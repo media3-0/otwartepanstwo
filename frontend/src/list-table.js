@@ -39,7 +39,9 @@ class TableList extends React.Component {
           {!noHeader && (
             <TableHead>
               <TableRow>
-                {cells.map(({ name, key }, idx) => <TableCell key={key}>{name}</TableCell>)}
+                {cells.map(({ name, key }, idx) => (
+                  <TableCell key={key}>{name}</TableCell>
+                ))}
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -52,7 +54,7 @@ class TableList extends React.Component {
                     <TableCell key={key}>{accessor ? accessor(row) : row[key]}</TableCell>
                   ))}
                   <TableCell numeric>
-                    <IconButton naria-label="Delete" onClick={this.handleDeleteClick(row.id)}>
+                    <IconButton aria-label="Delete" onClick={this.handleDeleteClick(row.id)}>
                       <DeleteIcon />
                     </IconButton>
                   </TableCell>

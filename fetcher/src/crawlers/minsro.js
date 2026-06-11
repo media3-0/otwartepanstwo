@@ -1,205 +1,166 @@
-const puppeteer = require("puppeteer");
+// Dziennik Urzędowy Ministra Klimatu i Środowiska — server-rendered HTML na
+// dziennikurzedowy.mos.gov.pl (następca dawnego Min. Środowiska / MOŚ).
+// Struktura: strona główna linkuje podstrony kwartalne
+//   dzienniki-urzedowe-z-{rok}-r/{kwartał}/
+// na których akty są linkami "(Poz. N) {tytuł ...z dnia ...}" do podstron aktu, a
+// dopiero tam jest PDF (fileadmin/Dziennik_Urzedowy/...). Tytuł i datę bierzemy z
+// listy kwartalnej, PDF doczytujemy ze strony aktu.
 const cheerio = require("cheerio");
-const { flatten } = require("lodash");
 const async = require("async");
 const { EventEmitter } = require("events");
 
 const logger = require("../logger");
+const { fetchText } = require("../utils");
 
-const MAIN_URL = "https://dziennikurzedowy.mos.gov.pl";
-const SOURCE_NAME = "Dziennik Urzędowy Ministra Środowiska";
+const HOST = "https://dziennikurzedowy.mos.gov.pl";
+const SOURCE_NAME = "Dziennik Urzędowy Ministra Klimatu i Środowiska";
+const MAX_YEARS = parseInt(process.env.CRAWLER_MAX_YEARS, 10) || Infinity;
+const MAX_PER_YEAR = parseInt(process.env.CRAWLER_MAX_PER_YEAR, 10) || Infinity;
 
-const getYearsUrls = async browser => {
-  const page = await browser.newPage();
-  await page.goto(MAIN_URL);
-  const result = await page.evaluate(() => {
-    const elements = document.querySelector("#c16360 > div > div > div").querySelectorAll("a");
-    return [...elements].map(a => a.href);
-  });
-  await page.close();
-
-  return result;
+const PL_MONTHS = {
+  stycznia: "01",
+  lutego: "02",
+  marca: "03",
+  kwietnia: "04",
+  maja: "05",
+  czerwca: "06",
+  lipca: "07",
+  sierpnia: "08",
+  września: "09",
+  października: "10",
+  listopada: "11",
+  grudnia: "12"
 };
 
-const getFullUrlsWithPagination = (browser, list) => {
-  return new Promise((resolve, reject) => {
-    async.mapLimit(
-      list,
-      1,
-      async currentPeriod => {
-        const page = await browser.newPage();
-        await page.goto(currentPeriod);
+const pad = n => String(n).padStart(2, "0");
 
-        const content = await page.content();
-        const $ = cheerio.load(content);
-
-        const urls = $(".f3-widget-paginator > li")
-          .not(".next, .current")
-          .map((i, li) => {
-            const url = $(li)
-              .find("a")
-              .map((idx, a) => {
-                return `${MAIN_URL}/${$(a).attr("href")}`;
-              })
-              .get();
-
-            return url;
-          })
-          .get();
-
-        if (urls.length) {
-          return [currentPeriod, ...urls];
-        }
-        return [currentPeriod];
-      },
-      async (err, result) => {
-        resolve(flatten(result));
-      }
-    );
-  });
+const dateFromTitle = title => {
+  if (!title) return undefined;
+  const m = title.replace(/\s+/g, " ").match(/z dnia (\d{1,2}) (\w+) (\d{4})/);
+  if (!m || !PL_MONTHS[m[2].toLowerCase()]) return undefined;
+  return `${m[3]}-${PL_MONTHS[m[2].toLowerCase()]}-${pad(m[1])}`;
 };
 
-const getPdfsDetailsLinks = (browser, list) => {
-  return new Promise((resolve, reject) => {
-    async.mapLimit(
-      list,
-      1,
-      async currentUrl => {
-        const page = await browser.newPage();
-        await page.goto(currentUrl);
-
-        const content = await page.content();
-        const $ = cheerio.load(content);
-
-        const result = $(".menu-block.col-xs-12 a")
-          .map((i, a) => {
-            const url = $(a).attr("href");
-            return `${MAIN_URL}/${url}`;
-          })
-          .get();
-
-        // console.log("RES", result);
-
-        await page.close();
-
-        return result;
-      },
-      (err, results) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(flatten(results));
-        }
-      }
-    );
-  });
+// Act pages carry the signed PDF under fileadmin/Dziennik_Urzedowy/...
+const resolvePdfUrl = async detailUrl => {
+  const html = await fetchText(detailUrl);
+  const $ = cheerio.load(html);
+  const href = $('a[href*="fileadmin"][href$=".pdf"]').first().attr("href");
+  return href ? `${HOST}/${href.replace(/^\//, "")}` : null;
 };
 
-const getPdfsUrlsWithMetadata = (browser, list) => {
-  return new Promise((resolve, reject) => {
-    async.mapLimit(
-      list,
-      1,
-      async url => {
-        const page = await browser.newPage();
-        await page.goto(url);
+const parseQuarter = async quarterUrl => {
+  let html;
+  try {
+    html = await fetchText(quarterUrl);
+  } catch (err) {
+    logger.warn(`MKiŚ: quarter fetch failed ${quarterUrl} - ${err}`);
+    return [];
+  }
 
-        const content = await page.content();
-        const $ = cheerio.load(content);
+  const $ = cheerio.load(html);
+  const seen = new Set();
+  const acts = [];
+  $("a").each((i, a) => {
+    const text = $(a).text().replace(/\s+/g, " ").trim();
+    const href = $(a).attr("href") || "";
+    if (!/^\(Poz\.\s*\d+\)/.test(text) || !/\/poz-\d+/.test(href) || seen.has(href)) return;
+    seen.add(href);
 
-        const title = $("h2")
-          .text()
-          .trim();
-        const date = $("p.bip-icon-paperclip")
-          .text()
-          .trim()
-          .split(" ")[1];
-        const pdfUrl =
-          MAIN_URL +
-          "/" +
-          $(".file-link")
-            .map((i, d) =>
-              $(d)
-                .parent()
-                .attr("href")
-            )
-            .get()
-            .find(d => d.split(".").pop() === "pdf");
+    const title = text.replace(/^\(Poz\.\s*\d+\)\s*/, "");
+    const date = dateFromTitle(title);
+    if (!title || !date) return;
 
-        return {
-          title,
-          date,
-          url: pdfUrl,
-          sourceName: SOURCE_NAME
-        };
-      },
-      (err, result) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(flatten(result));
-        }
-      }
-    );
+    acts.push({ title, date, detailUrl: `${HOST}/${href.replace(/^\//, "")}` });
   });
+
+  return acts;
 };
 
-const getAllPdfsUrls = async (browser, url) => {
-  const page = await browser.newPage();
-  await page.goto(url);
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const periodUrls = $(".main-bip-content.csc-wrappedbox_pi2 a")
-    .map((i, link) => {
-      const url = $(link).attr("href");
-      return `${MAIN_URL}/${url}`;
-    })
-    .get();
-
-  await page.close();
-
-  const allPages = await getFullUrlsWithPagination(browser, periodUrls);
-
-  const allDetailsPages = await getPdfsDetailsLinks(browser, allPages);
-
-  const allPdfsUrls = await getPdfsUrlsWithMetadata(browser, allDetailsPages);
-
-  return new Promise(resolve => {
-    resolve(allPdfsUrls);
+// A year page lists that year's quarter sub-pages (styczeń-marzec, ...); the acts
+// themselves live on the quarter pages. Some thin years may list acts directly on
+// the year page, so we fall back to it when no quarters are found.
+const quarterUrlsForYear = async (yearPageUrl, year) => {
+  let html;
+  try {
+    html = await fetchText(yearPageUrl);
+  } catch (err) {
+    logger.warn(`MKiŚ: year fetch failed ${yearPageUrl} - ${err}`);
+    return [];
+  }
+  const $ = cheerio.load(html);
+  const re = new RegExp(`^dzienniki-urzedowe-z-${year}-r\\/[a-z-]+\\/$`);
+  const quarters = [];
+  $("a").each((i, a) => {
+    const href = $(a).attr("href") || "";
+    if (!re.test(href)) return;
+    const url = `${HOST}/${href}`;
+    if (!quarters.includes(url)) quarters.push(url);
   });
+  return quarters.length ? quarters : [yearPageUrl];
 };
 
 const crawl = async emitter => {
-  const browserOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
+  let root;
+  try {
+    root = await fetchText(`${HOST}/`);
+  } catch (err) {
+    logger.error(`MKiŚ: root fetch failed - ${err}`);
+    return;
+  }
 
-  const browser = await puppeteer.launch(browserOpts);
+  // The root lists year pages; each year page lists its quarter sub-pages.
+  const $ = cheerio.load(root);
+  const yearPages = new Map(); // year -> yearPageUrl
+  $("a").each((i, a) => {
+    const href = $(a).attr("href") || "";
+    const m = href.match(/^dzienniki-urzedowe-z-(\d{4})-r\/$/);
+    if (m) yearPages.set(m[1], `${HOST}/${href}`);
+  });
 
-  const yearsUrls = await getYearsUrls(browser);
+  const years = [...yearPages.keys()].sort((a, b) => b - a).slice(0, MAX_YEARS);
 
-  const results = await async.mapLimit(
-    yearsUrls,
-    1,
-    async currentUrl => {
-      logger.debug(`Processing started ${SOURCE_NAME} - ${currentUrl}`);
+  await async.eachSeries(years, async year => {
+    const quarters = await quarterUrlsForYear(yearPages.get(year), year);
 
-      const urls = await getAllPdfsUrls(browser, currentUrl);
-
-      emitter.emit("entity", flatten(urls));
-
-      return urls;
-    },
-    async (err, results) => {
-      await browser.close();
-      return results;
+    let acts = [];
+    for (const quarterUrl of quarters) {
+      acts = acts.concat(await parseQuarter(quarterUrl));
     }
-  );
+    acts = acts.slice(0, MAX_PER_YEAR);
 
-  return flatten(results);
+    const items = await new Promise(resolve =>
+      async.mapLimit(
+        acts,
+        4,
+        (act, cb) =>
+          resolvePdfUrl(act.detailUrl).then(
+            url =>
+              cb(
+                null,
+                url
+                  ? {
+                      title: act.title,
+                      sourceName: SOURCE_NAME,
+                      url,
+                      date: act.date,
+                      updateDate: act.date,
+                      ocr: false
+                    }
+                  : null
+              ),
+            err => {
+              logger.warn(`MKiŚ: PDF resolve failed for ${act.detailUrl} - ${err}`);
+              cb(null, null);
+            }
+          ),
+        (err, results) => resolve((results || []).filter(Boolean))
+      )
+    );
+
+    logger.debug(`MKiŚ ${year}: emitting ${items.length} acts`);
+    emitter.emit("entity", items);
+  });
 };
 
 module.exports = () => {

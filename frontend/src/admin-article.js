@@ -195,7 +195,6 @@ class ArticleEditWrapper extends React.Component {
   }
 
   onUpdate(data) {
-    console.log("DATA", data);
     const { match, store } = this.props;
     const id = match.params.id;
     store.updateArticle(id, data);

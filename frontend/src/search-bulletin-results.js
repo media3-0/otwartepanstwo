@@ -12,6 +12,13 @@ const { removeNullKeys } = require("./utils");
 const { DATE_FORMAT } = require("./constants");
 const { SelectPicker } = require("./components/select-picker");
 
+const SORT_FIELD_MAP = {
+  sourceName: "source_name",
+  ordererName: "orderer_name",
+  ordererLocation: "orderer_location",
+  ordererRegion: "orderer_region"
+};
+
 const columns = ({ search }) => {
   return [
     {
@@ -70,7 +77,7 @@ class SearchResults extends React.Component {
   componentWillReceiveProps(nextProps) {
     if (this.props.location.search !== nextProps.location.search) {
       const search = queryString.parse(nextProps.location.search);
-      this.setState({ search });
+      this.setState({ search: Object.assign({ search: "" }, search) });
       this.fetchDocuments(nextProps.location);
     }
   }
@@ -93,7 +100,7 @@ class SearchResults extends React.Component {
       const newDate = date ? date.format(DATE_FORMAT) : null;
       const search = queryString.parse(this.props.location.search);
       const newSearch = removeNullKeys(Object.assign({}, search, { [`date${name}`]: newDate }));
-      this.props.history.push(`/documents/bulletin/?${queryString.stringify(newSearch)}`);
+      this.props.history.push(`/documents/bulletin?${queryString.stringify(newSearch)}`);
     };
   }
 
@@ -102,7 +109,7 @@ class SearchResults extends React.Component {
     const newSearch = removeNullKeys(
       Object.assign({}, search, { [fieldName]: value === search[fieldName] ? null : value })
     );
-    this.props.history.push(`/documents/bulletin/?${queryString.stringify(newSearch)}`);
+    this.props.history.push(`/documents/bulletin?${queryString.stringify(newSearch)}`);
   };
 
   handlePublisherChange = ({ value }) => {
@@ -110,13 +117,13 @@ class SearchResults extends React.Component {
     const newSearch = removeNullKeys(
       Object.assign({}, search, { publisher: value === search.publisher ? null : value })
     );
-    this.props.history.push(`/documents/bulletin/?${queryString.stringify(newSearch)}`);
+    this.props.history.push(`/documents/bulletin?${queryString.stringify(newSearch)}`);
   };
 
   handleTypeNameChange = ({ value }) => {
     const search = queryString.parse(this.props.location.search);
     const newSearch = removeNullKeys(Object.assign({}, search, { type: value === search.type ? null : value }));
-    this.props.history.push(`/documents/bulletin/?${queryString.stringify(newSearch)}`);
+    this.props.history.push(`/documents/bulletin?${queryString.stringify(newSearch)}`);
   };
 
   setSearch(ev) {
@@ -127,25 +134,28 @@ class SearchResults extends React.Component {
   handleSearch() {
     const urlSearch = queryString.parse(this.props.location.search);
     const newSearch = removeNullKeys(Object.assign({}, urlSearch, this.state.search, { page: 1 }));
-    this.props.history.push(`/documents/bulletin/?${queryString.stringify(newSearch)}`);
+    this.props.history.push(`/documents/bulletin?${queryString.stringify(newSearch)}`);
   }
 
   fetchData(state) {
+    if (!state.sorted || state.sorted.length === 0) {
+      return;
+    }
+
     const { id, desc } = state.sorted[0];
 
     const sortDirection = desc === true ? "DESC" : "ASC";
     const urlSearch = queryString.parse(this.props.location.search);
 
-    // TODO: this can be fixed - I mean id === etc
     const newSearch = removeNullKeys(
       Object.assign({}, urlSearch, this.state.search, {
         page: state.page + 1,
-        sortBy: id === "sourceName" ? "source_name" : id,
+        sortBy: SORT_FIELD_MAP[id] || id,
         sortDirection
       })
     );
 
-    this.props.history.push(`/documents/bulletin/?${queryString.stringify(newSearch)}`);
+    this.props.history.push(`/documents/bulletin?${queryString.stringify(newSearch)}`);
   }
 
   render() {
@@ -181,6 +191,10 @@ class SearchResults extends React.Component {
               rowsText="wierszy"
               onFetchData={this.fetchData}
               getTdProps={(state, rowInfo) => {
+                if (!rowInfo || !rowInfo.original || !rowInfo.original.url) {
+                  return {};
+                }
+
                 return {
                   onClick: e => {
                     const url = rowInfo.original.url;
@@ -233,8 +247,8 @@ class SearchResults extends React.Component {
               <div className="flex">
                 <SelectPicker
                   options={this.props.store.ordererRegions.map(s => ({ value: s, label: s }))}
-                  onChange={this.handleFieldNameChange("ordererRegions")}
-                  selected={query.ordererRegions}
+                  onChange={this.handleFieldNameChange("ordererRegion")}
+                  selected={query.ordererRegion}
                 />
               </div>
 

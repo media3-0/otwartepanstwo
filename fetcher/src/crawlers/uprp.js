@@ -1,69 +1,10 @@
-const puppeteer = require("puppeteer");
-const cheerio = require("cheerio");
-const { flatten } = require("lodash");
-const { EventEmitter } = require("events");
+// DISABLED: stary host www.uprp.pl nie odpowiada (000). UPRP przeniosło się na
+// uprp.gov.pl (Drupal); dziennik żyje pod
+//   https://uprp.gov.pl/pl/publikacje/dziennik-urzedowy-uprp
+// ale strona renderuje listę aktów po stronie klienta — w surowym HTML jest tylko
+// nawigacja, JSON:API jest wyłączone (/jsonapi → 404), brak server-rendered listingu
+// i feedu. Pobranie wymagałoby headless browsera, a celem było zejście z Puppeteera.
+// TODO: jeśli pojawi się API/RSS dziennika UPRP — podpiąć je tutaj.
+const disabled = require("../disabled");
 
-const BASE_URL = "https://www.uprp.pl/";
-const MAIN_URL = `${BASE_URL}dzienniki-urzedowe-urzedu-patentowego-rp/Lead06,66,1242,3,index,pl,text/`;
-const SOURCE_NAME = "Dziennik Urzędowy Urzędu Patentowego Rzeczypospolitej Polskiej";
-
-const crawl = async emitter => {
-  const browserOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
-
-  const browser = await puppeteer.launch(browserOpts);
-  const page = await browser.newPage();
-  await page.goto(MAIN_URL, { waitUntil: "networkidle0" });
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const links = flatten(
-    $("div.eoPG_1 > div > table").map((i, table) =>
-      $(table)
-        .find("tr")
-        .map((i, d) => {
-          if (i < 2) {
-            return;
-          }
-
-          const $d = $(d);
-
-          const title = $d
-            .find("td:nth-child(2)")
-            .text()
-            .trim();
-
-          const url = `${BASE_URL}${$d.find("td:nth-child(4) a:first-child").attr("href")}`;
-
-          const date = $d
-            .find("td:nth-child(3)")
-            .text()
-            .trim()
-            .split("-")
-            .reverse()
-            .join("-");
-
-          return {
-            title,
-            url,
-            date,
-            sourceName: SOURCE_NAME
-          };
-        })
-        .get()
-    )
-  ).filter(_ => !!_);
-
-  emitter.emit("entity", links);
-
-  await browser.close();
-};
-
-module.exports = () => {
-  const emitter = new EventEmitter();
-  crawl(emitter);
-  return emitter;
-};
+module.exports = disabled("uprp: www.uprp.pl martwy; dziennik na uprp.gov.pl/pl/publikacje/dziennik-urzedowy-uprp renderowany JS-em (brak server-side listingu, JSON:API 404) — TODO: API/RSS gdy się pojawi");

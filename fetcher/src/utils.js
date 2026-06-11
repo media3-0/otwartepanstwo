@@ -1,41 +1,32 @@
-const cheerio = require("cheerio");
+const rp = require("request-promise");
 
 const parseEnvArray = str => str.split(",");
 
-const simpleDOMListParser = async (browser, url, path, parse, missIndex) => {
-  const page = await browser.newPage();
-  await page.goto(url, { waitUntil: "networkidle0" });
+// Many gov.pl / e-dziennik backends (KNF, MON, ...) reject non-browser UAs
+// outright (connection reset), so all requests identify as a desktop browser.
+const USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-  const content = await page.content();
-  const $ = cheerio.load(content);
+const fetchJson = uri =>
+  rp({
+    uri,
+    strictSSL: false,
+    json: true,
+    timeout: 30000,
+    headers: { "User-Agent": USER_AGENT }
+  });
 
-  const results = $(path)
-    .map((i, link) => {
-      if (!!missIndex && i === missIndex) {
-        return;
-      }
-      return parse($(link));
-    })
-    .get();
+const fetchText = uri =>
+  rp({
+    uri,
+    strictSSL: false,
+    timeout: 30000,
+    headers: { "User-Agent": USER_AGENT }
+  });
 
-  await page.close();
-
-  return results;
-};
-
-const simpleDOMGet = async (browser, url, path, parse) => {
-  const page = await browser.newPage();
-  await page.goto(url, { waitUntil: "networkidle0" });
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const result = parse($(path));
-
-  await page.close();
-
-  return result;
-};
+// ABC PRO and Sejm ELI APIs return ISO datetimes ("2026-01-20T13:55:07"),
+// while the entity schema only accepts "YYYY-MM-DD" — trim to the date part.
+const toIsoDate = value => (value ? String(value).slice(0, 10) : undefined);
 
 const removeEscapesFromString = str => str.replace(/\\"/g, '"');
 
@@ -49,9 +40,11 @@ const formatFromDotToDashReverse = str =>
 
 module.exports = {
   parseEnvArray,
-  simpleDOMListParser,
-  simpleDOMGet,
   removeEscapesFromString,
   formatFromDotToDash,
-  formatFromDotToDashReverse
+  formatFromDotToDashReverse,
+  fetchJson,
+  fetchText,
+  toIsoDate,
+  USER_AGENT
 };

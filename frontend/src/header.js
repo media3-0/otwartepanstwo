@@ -1,9 +1,7 @@
 const React = require("react");
 const autoBind = require("react-autobind");
 const { Link } = require("react-router-dom");
-const queryString = require("query-string");
 const { observer, inject } = require("mobx-react");
-const { removeNullKeys } = require("./utils");
 
 const { Loader } = require("./loader");
 
@@ -29,8 +27,10 @@ class Header extends React.Component {
   }
 
   render() {
-    const isAuthenticated = this.props.store.auth.isAuthenticated();
-    const { email } = this.props.store.auth.getUser();
+    const { auth } = this.props.store;
+    const isAuthConfigured = auth.isConfigured();
+    const isAuthenticated = auth.isAuthenticated();
+    const { email } = auth.getUser();
     return (
       <div>
         <Loader visible={this.props.store.fetching} />
@@ -58,22 +58,23 @@ class Header extends React.Component {
 
             <div className="flex">
               <div>
-                {isAuthenticated ? (
-                  <div className="dropdown">
-                    <button className="dropbtn flex justify-center items-center dim pointer">
-                      <i className="material-icons">person</i>
-                      {email}
-                    </button>
-                    <div className="dropdown-content">
-                      <Link to="/subscriptions">Subskrypcje</Link>
-                      <a onClick={this.handleLogout}>Wyloguj</a>
+                {isAuthConfigured &&
+                  (isAuthenticated ? (
+                    <div className="dropdown">
+                      <button className="dropbtn flex justify-center items-center dim pointer">
+                        <i className="material-icons">person</i>
+                        {email}
+                      </button>
+                      <div className="dropdown-content">
+                        <Link to="/subscriptions">Subskrypcje</Link>
+                        <a onClick={this.handleLogout}>Wyloguj</a>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <button className="dropbtn flex justify-center items-center dim pointer" onClick={this.handleLogin}>
-                    Zaloguj
-                  </button>
-                )}
+                  ) : (
+                    <button className="dropbtn flex justify-center items-center dim pointer" onClick={this.handleLogin}>
+                      Zaloguj
+                    </button>
+                  ))}
               </div>
             </div>
           </div>

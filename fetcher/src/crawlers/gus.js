@@ -1,72 +1,79 @@
-const puppeteer = require("puppeteer");
+// Dziennik Urzędowy GUS — server-rendered HTML (dziennikigus.stat.gov.pl).
+// Each year has an archive page with a table; the PDF link sits in the row.
 const cheerio = require("cheerio");
-const { flatten } = require("lodash");
+const moment = require("moment");
 const async = require("async");
 const { EventEmitter } = require("events");
 
-const { simpleDOMListParser, formatFromDotToDash } = require("../utils");
+const logger = require("../logger");
+const { fetchText } = require("../utils");
 
-const BASE_URL = "http://dziennikigus.stat.gov.pl";
-const MAIN_URL = `${BASE_URL}/dzienniki-urzedowe-gus`;
+const HOST = "https://dziennikigus.stat.gov.pl";
 const SOURCE_NAME = "Dziennik Urzędowy Głównego Urzędu Statystycznego";
+const MAX_YEARS = parseInt(process.env.CRAWLER_MAX_YEARS, 10) || Infinity;
+const MAX_PER_YEAR = parseInt(process.env.CRAWLER_MAX_PER_YEAR, 10) || Infinity;
+
+const FIRST_YEAR = 2001;
+
+const parseDate = raw => {
+  const t = (raw || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  const m = t.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : undefined;
+};
+
+// One year may paginate via <a class="next">; walk all of its pages.
+const parseYear = async year => {
+  const out = [];
+  let url = `${HOST}/dzienniki-urzedowe-gus/${year},arch.html`;
+  const seen = new Set();
+
+  while (url && !seen.has(url)) {
+    seen.add(url);
+    let html;
+    try {
+      html = await fetchText(url);
+    } catch (err) {
+      logger.warn(`GUS ${year}: fetch failed ${url} - ${err}`);
+      break;
+    }
+    const $ = cheerio.load(html);
+    $("tr.dziennik").each((i, el) => {
+      const row = $(el);
+      const href = row.find("td.files a.pdf").first().attr("href");
+      const date = parseDate(row.find("td.public-date").text());
+      const title = row.find("td.text-left div.lato-bold").text().trim() || row.find("td.text-left").text().trim();
+      if (href && date && title) {
+        out.push({ title, sourceName: SOURCE_NAME, url: `${HOST}${href}`, date, updateDate: date, ocr: false });
+      }
+    });
+
+    const next = $("a.next").first().attr("href");
+    url = next ? `${HOST}${next}` : null;
+  }
+
+  return out;
+};
 
 const crawl = async emitter => {
-  const browserOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
+  const current = moment().year();
+  const years = [];
+  for (let y = current; y >= FIRST_YEAR; y--) years.push(y);
+  const selected = years.slice(0, MAX_YEARS);
 
-  const browser = await puppeteer.launch(browserOpts);
-  const page = await browser.newPage();
-  await page.goto(MAIN_URL, { waitUntil: "networkidle0" });
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const YEARS_SELECTOR = "#txt > div.video-menu a";
-
-  const ITEM_SELECTOR = "#txt > div.white-box > table > tbody > tr";
-
-  const yearsData = $(YEARS_SELECTOR)
-    .map((i, d) => $(d).attr("href"))
-    .get();
-
-  return new Promise(async (resolve, reject) => {
-    async.mapLimit(
-      yearsData,
-      1,
-      async currentYearUrl => {
-        const list = await simpleDOMListParser(browser, BASE_URL + currentYearUrl, ITEM_SELECTOR, node => ({
-          title: node
-            .find("td:nth-child(3) > div")
-            .text()
-            .trim(),
-          url: BASE_URL + node.find("td:nth-child(4) a.pdf").attr("href"),
-          date: formatFromDotToDash(
-            node
-              .find("td:nth-child(1)")
-              .text()
-              .trim()
-          )
-            .split("-")
-            .reverse()
-            .join("-"),
-          sourceName: SOURCE_NAME
-        }));
-
-        emitter.emit("entity", list);
-
-        return list;
-      },
-      async (err, results) => {
-        await browser.close();
-        if (err) {
-          return reject(err);
-        }
-        resolve(flatten(results));
-      }
-    );
-  });
+  await new Promise(resolve =>
+    async.eachSeries(
+      selected,
+      (year, cb) =>
+        parseYear(year).then(items => {
+          const sliced = items.slice(0, MAX_PER_YEAR);
+          logger.debug(`GUS ${year}: emitting ${sliced.length} acts`);
+          emitter.emit("entity", sliced);
+          cb();
+        }, cb),
+      () => resolve()
+    )
+  );
 };
 
 module.exports = () => {

@@ -160,7 +160,7 @@ const init = async () => {
     }
 
     if (search) {
-      query = query.where(db.raw(`content_lower LIKE '%${search}%'`));
+      query = query.where(db.raw("content_lower LIKE ?", [`%${search.toLowerCase()}%`]));
     }
 
     if (sortBy) {
@@ -224,7 +224,7 @@ const init = async () => {
     }
 
     if (search) {
-      query = query.where(db.raw(`content_lower LIKE '%${search}%'`));
+      query = query.where(db.raw("content_lower LIKE ?", [`%${search.toLowerCase()}%`]));
     }
 
     if (sortBy) {
@@ -302,7 +302,7 @@ const init = async () => {
     }
 
     if (search) {
-      query = query.where(db.raw(`content_lower LIKE '%${search}%'`));
+      query = query.where(db.raw("content_lower LIKE ?", [`%${search.toLowerCase()}%`]));
     }
 
     if (sortBy) {

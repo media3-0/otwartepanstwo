@@ -3,7 +3,11 @@ const auth0 = require("auth0-js");
 const history = require("./history");
 
 const ADMIN_EMAILS = process.env.ADMIN_EMAILS ? process.env.ADMIN_EMAILS.split(",") : [];
-const hasAuth0Config = Boolean(process.env.AUTH0_DOMAIN && process.env.AUTH0_CLIENTID && process.env.AUTH0_REDIRECT);
+const hasAuth0Config = Boolean(process.env.AUTH0_DOMAIN && process.env.AUTH0_CLIENTID);
+
+// AUTH0_REDIRECT is optional: without it the callback follows whatever domain the app is served from,
+// so one build works under any address (the domain still has to be allowed in the Auth0 app settings).
+const getRedirectUri = () => process.env.AUTH0_REDIRECT || `${window.location.origin}/callback`;
 
 class Auth {
   constructor() {
@@ -11,7 +15,7 @@ class Auth {
       ? new auth0.WebAuth({
           domain: process.env.AUTH0_DOMAIN,
           clientID: process.env.AUTH0_CLIENTID,
-          redirectUri: process.env.AUTH0_REDIRECT,
+          redirectUri: getRedirectUri(),
           audience: `https://${process.env.AUTH0_DOMAIN}/userinfo`,
           responseType: "token id_token",
           scope: "openid email"

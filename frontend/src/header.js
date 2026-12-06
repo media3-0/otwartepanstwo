@@ -5,6 +5,10 @@ const { observer, inject } = require("mobx-react");
 
 const { Loader } = require("./loader");
 
+// Link to the courts site; override with COURTS_URL at build time, or set COURTS_URL=off to hide it.
+const COURTS_URL = process.env.COURTS_URL || "http://sady.otwartepanstwo.pl";
+const SHOW_COURTS_LINK = COURTS_URL !== "off";
+
 @inject("store")
 @observer
 class Header extends React.Component {
@@ -44,9 +48,11 @@ class Header extends React.Component {
                 <a className="mr2 f6" href="/documents/general">
                   Dokumenty
                 </a>
-                <a className="mr2 f6" href="http://sady.otwartepanstwo.pl">
-                  Sądy
-                </a>
+                {SHOW_COURTS_LINK && (
+                  <a className="mr2 f6" href={COURTS_URL}>
+                    Sądy
+                  </a>
+                )}
                 {/* <a className="mr2 f6" href="/"> */}
                 {/*   Blog */}
                 {/* </a> */}

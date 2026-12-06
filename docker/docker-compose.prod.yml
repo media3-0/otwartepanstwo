@@ -8,7 +8,8 @@ services:
     image: otwartepanstwo-server
     restart: on-failure
     ports:
-      - "80:80"
+      # plain HTTP entrypoint; with DOMAIN set, docker-compose.https.yml puts Caddy (TLS) in front instead
+      - "${HTTP_BIND:-80}:80"
     volumes:
       - ./data/files:/data/files # persisted downloads
       - ./data/uploads:/data/uploads # persisted uploads
@@ -27,12 +28,12 @@ services:
         - AUTH0_CLIENTID # env passed from shell
         - AUTH0_REDIRECT # env passed from shell
         - ADMIN_EMAILS # env passed from shell
+        - COURTS_URL # optional, link to the courts site ("off" hides it)
     image: otwartepanstwo-frontend-prod
     restart: on-failure
     environment:
       - NODE_ENV=production
-    ports:
-      - "3000:3000"
+    # no host ports: reachable only through the nginx "server" service
 
   api:
     build:
@@ -55,8 +56,7 @@ services:
       - ./data/uploads:/data/uploads # persisted uploads
     depends_on:
       - db
-    ports:
-      - "4000:4000"
+    # no host ports: reachable only through the nginx "server" service
 
   publicapi:
     build:
@@ -73,8 +73,7 @@ services:
       - POSTGRES_DB # env passed from shell
     depends_on:
       - db
-    ports:
-      - "5000:5000"
+    # no host ports: reachable only through the nginx "server" service
 
   fetcher:
     build:
@@ -83,6 +82,7 @@ services:
       args:
         - NODE_ENV=production
     image: otwartepanstwo-fetcher-prod
+    restart: unless-stopped
     environment:
       - NODE_ENV=production
       - POSTGRES_PASSWORD # env passed from shell
@@ -90,6 +90,8 @@ services:
       - POSTGRES_DB # env passed from shell
       - MAILGUN_API_KEY # env passed from shell
       - MAILGUN_DOMAIN # env passed from shell
+      - MAILGUN_HOST # optional, defaults to api.eu.mailgun.net
+      - MAIL_FROM # optional, defaults to noreply@$MAILGUN_DOMAIN
       - MAIN_URL # url used in subscriptions mails from fetcher
     volumes:
       - ./data/files:/data/files # persisted downloads
@@ -106,4 +108,4 @@ services:
       - ./data/db:/var/lib/postgresql/data
       - ./../db/init.sh:/docker-entrypoint-initdb.d/init.sh
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432" # localhost only (for scripts/psql.sh), never exposed publicly

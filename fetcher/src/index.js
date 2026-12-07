@@ -5,12 +5,11 @@ const path = require("path");
 const knex = require("knex");
 const moment = require("moment");
 const pdfExtractor = require("pdf-text-extract");
-const request = require("request-promise");
 
 const logger = require("./logger");
 const createRunCrawlers = require("./run-crawlers");
 const updateSubscriptions = require("./update-subscriptions");
-const { parseEnvArray, USER_AGENT } = require("./utils");
+const { parseEnvArray, fetchBuffer, isPdf } = require("./utils");
 
 const IS_DEV = process.env.NODE_ENV === "development";
 const DOCUMENTS_TABLE = "documents";
@@ -50,41 +49,15 @@ const readOneFile = filePath => {
   });
 };
 
-const fetchAndParse = ({ url, hash }) => {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(`/data/files/${hash}.pdf`);
-
-    request({
-      uri: encodeURI(url),
-      strictSSL: false,
-      method: "GET",
-      encoding: "binary",
-      headers: {
-        "Content-type": "application/pdf",
-        // some journal hosts (KNF, MON) reset connections on non-browser requests
-        "User-Agent": USER_AGENT,
-        "Accept-Language": "pl-PL,pl;q=0.9,en;q=0.8"
-      }
-    })
-      .then(response => {
-        file.write(response, "binary");
-
-        file.on("finish", () => {
-          file.close(() => {
-            readOneFile(`/data/files/${hash}.pdf`)
-              .then(parsedText => resolve(parsedText))
-              .catch(err => reject(err));
-          });
-        });
-
-        file.end();
-      })
-      .catch(err => {
-        reject(err);
-
-        file.end();
-      });
-  });
+// Downloads the PDF to /data/files/{hash}.pdf and extracts its text.
+// Anything that is not a PDF (e.g. a bot-challenge HTML page) is rejected,
+// so no garbage ends up in the documents table.
+const fetchAndParse = async ({ url, hash }) => {
+  const filePath = `/data/files/${hash}.pdf`;
+  const pdf = await fetchBuffer(encodeURI(url), { Accept: "application/pdf,*/*;q=0.8" });
+  if (!isPdf(pdf)) throw new Error(`Not a PDF (${pdf.length} bytes) at ${url}`);
+  await fs.promises.writeFile(filePath, pdf);
+  return readOneFile(filePath);
 };
 
 const processCrawlers = async ({ db, runCrawlers, itemProps, tableToInsert, runFetchAndParse }) => {

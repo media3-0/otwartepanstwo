@@ -45,7 +45,7 @@ module.exports = ({ crawlersUrls, entitySchema }) => () => {
 
       child.on("error", err => {
         setNewTimer(child);
-        logger.error(`Error in ${crawlerPath} - ${err}`);
+        logger.error(`Error in ${url} - ${err}`);
 
         callback(null);
       });

@@ -3,7 +3,7 @@ Witaj,
 pojawiły się nowe dokumenty spełniające zasubskrybowane przez Ciebie kryteria wyszukiwania:
 <% data.forEach(({ searchPhrase, documentSource, lastNotifyFormatted }) => { %>
 <% if (searchPhrase) { %>
-* <%= searchPhrase %>: <%= mainUrl %>/documents/general/?search=<%= encodeURIComponent(searchPhrase) %>&dateFrom=<%= lastNotifyFormatted %>&sortBy=date&sortDirection=DESC&page=1
+* <%= searchPhrase %><% if (documentSource) { %> (<%= documentSource %>)<% } %>: <%= mainUrl %>/documents/general/?search=<%= encodeURIComponent(searchPhrase) %><% if (documentSource) { %>&sourceName=<%= encodeURIComponent(documentSource) %><% } %>&dateFrom=<%= lastNotifyFormatted %>&sortBy=date&sortDirection=DESC&page=1
 <% } else { %>
 * <%= documentSource %>: <%= mainUrl %>/documents/general/?sourceName=<%= encodeURIComponent(documentSource) %>&dateFrom=<%= lastNotifyFormatted %>&sortBy=date&sortDirection=DESC&page=1
 <% } %>

@@ -57,9 +57,13 @@ crawling still works; subscription emails are skipped with a warning.
 
 Chromium is not installed: the active crawlers use plain HTTP/JSON/HTML. The dormant bulletin and
 regional crawlers (`fetcher/src/crawlers-bulletin`, `crawlers-regional`, commented out in
-`fetcher/src/index.js`) still use Puppeteer — re-enabling them needs Chromium in the image
-(`apt-get install chromium`, then `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`) or a migration
-off Puppeteer like the other crawlers.
+`fetcher/src/index.js`) still use Puppeteer, which is no longer a dependency — re-enabling them needs
+`yarn add puppeteer` in `fetcher/` and Chromium in the image (`apt-get install chromium`, then
+`PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`), or a migration off Puppeteer like the other crawlers.
+
+Subscription emails go through the Mailgun HTTP API (plain `fetch`, no SDK). Each user gets one email
+listing the subscriptions with new documents; a subscription with both a phrase and a source matches
+the phrase within that source, like the search page it was created from.
 
 ## prod run
 1. setup Docker with Docker Compose v2.24+ on your prod machine

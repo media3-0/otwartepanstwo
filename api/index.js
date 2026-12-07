@@ -4,7 +4,6 @@ const { expressjwt } = require("express-jwt");
 const knex = require("knex");
 const moment = require("moment");
 const morgan = require("morgan");
-const changeCaseKeys = require("change-case-keys");
 const multer = require("multer");
 const path = require("path");
 
@@ -22,8 +21,7 @@ const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "")
   .map(email => email.trim().toLowerCase())
   .filter(Boolean);
 
-const toClient = obj => changeCaseKeys(obj, "camelize");
-const toDB = obj => changeCaseKeys(obj, "underscored");
+const { toClient, toDB } = require("./case-keys");
 
 // image uploads for articles (admin only): keep the original extension so nginx serves a proper content type
 const ALLOWED_UPLOAD_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp"];

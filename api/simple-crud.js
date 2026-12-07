@@ -1,11 +1,9 @@
-const changeCaseKeys = require("change-case-keys");
 const express = require("express");
 const { pick, mapValues } = require("lodash");
 
 const noMiddleware = (req, res, next) => next();
 
-const toClient = obj => changeCaseKeys(obj, "camelize");
-const toDB = obj => changeCaseKeys(obj, "underscored");
+const { toClient, toDB } = require("./case-keys");
 
 module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields, fieldFormatters = {}, db }) => {
   const router = express.Router();

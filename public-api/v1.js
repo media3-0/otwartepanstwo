@@ -1,10 +1,9 @@
-const changeCaseKeys = require("change-case-keys");
 const { rateLimit } = require("express-rate-limit");
 const { Router } = require("express");
 
 const paginator = require("./knex-paginate");
 
-const toClient = obj => changeCaseKeys(obj, "camelize");
+const { toClient } = require("./case-keys");
 
 const DOCUMENTS_TABLE = "documents";
 const FIELDS = ["title", "date", "last_download", "source_name", "hash", "url", "type"];

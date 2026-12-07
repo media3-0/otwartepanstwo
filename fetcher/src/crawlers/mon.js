@@ -1,29 +1,20 @@
 // Dziennik Urzędowy MON — own htmx-based system (www.dz.urz.mon.gov.pl).
-// Server-rendered fragments under plain GETs, but the host RESETs connections
-// unless the User-Agent looks like a full desktop browser — hence a local UA.
+// Server-rendered fragments under plain GETs.
 const cheerio = require("cheerio");
 const async = require("async");
-const rp = require("request-promise");
 const { EventEmitter } = require("events");
 
 const logger = require("../logger");
+const { fetchText } = require("../utils");
 
 const HOST = "https://www.dz.urz.mon.gov.pl";
 const SOURCE_NAME = "Dziennik Urzędowy Ministra Obrony Narodowej";
 const MAX_YEARS = parseInt(process.env.CRAWLER_MAX_YEARS, 10) || Infinity;
 const MAX_PER_YEAR = parseInt(process.env.CRAWLER_MAX_PER_YEAR, 10) || Infinity;
 
-// the host RSTs connections unless the request carries a full browser-like
-// header set (UA alone is not enough — Accept-Language/Encoding required)
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  "Accept-Language": "pl-PL,pl;q=0.9,en;q=0.8",
-  "Accept-Encoding": "gzip, deflate, br"
-};
-
-const get = uri => rp({ uri, strictSSL: false, timeout: 30000, gzip: true, headers: BROWSER_HEADERS });
+// the host resets connections (or serves a bot-challenge page) unless the
+// request carries a full browser-like header set — fetchText sends one.
+const get = uri => fetchText(uri);
 
 const parseDate = raw => {
   const m = (raw || "").match(/(\d{4})\.(\d{2})\.(\d{2})/);

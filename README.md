@@ -94,10 +94,21 @@ puts the old directory back, so the previous version can still be started.
 Only the web entrypoint is published on the host (port 80, or 80/443 with HTTPS). Postgres listens on
 `127.0.0.1:5432` only; frontend, api and public-api are reachable just through nginx.
 
+## lint
+
+Root `package.json` holds the shared tooling (ESLint 9 flat config in `eslint.config.js`,
+Prettier 3, husky + lint-staged pre-commit hook):
+
+```bash
+yarn install        # also installs the pre-commit hook
+yarn lint           # ESLint over api, public-api, fetcher, frontend/src
+yarn format         # Prettier
+```
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request and push to `master`: it validates the compose
-files and the Caddyfile, runs ShellCheck on the scripts, builds all images, starts the prod stack and
+files and the Caddyfile, runs ShellCheck on the scripts and ESLint on the code, builds all images, starts the prod stack and
 runs `scripts/smoke-test.sh` against it.
 
 ## custom domain + HTTPS

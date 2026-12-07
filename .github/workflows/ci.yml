@@ -31,6 +31,19 @@ jobs:
       - name: ShellCheck
         run: shellcheck -x scripts/*.sh db/init.sh
 
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --frozen-lockfile --ignore-scripts
+      - run: yarn lint --max-warnings 50
+
   stack:
     name: Build and smoke-test the prod stack
     runs-on: ubuntu-latest

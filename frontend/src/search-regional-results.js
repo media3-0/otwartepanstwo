@@ -1,7 +1,7 @@
 const React = require("react");
 const autoBind = require("react-autobind");
 const { withRouter } = require("react-router-dom");
-const queryString = require("query-string");
+import queryString from "query-string";
 const ReactTable = require("react-table").default;
 const DatePicker = require("react-datepicker").default;
 const moment = require("moment");

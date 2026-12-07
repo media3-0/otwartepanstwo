@@ -18,6 +18,7 @@ const DatePicker = require("react-datepicker").default;
 const moment = require("moment");
 const { EditorState, convertFromRaw, convertToRaw } = require("draft-js");
 const { Editor } = require("react-draft-wysiwyg");
+const { sanitizeRawContent, TOOLBAR_OPTIONS } = require("./safe-content");
 
 require("react-draft-wysiwyg/dist/react-draft-wysiwyg.css");
 const { DATE_FORMAT } = require("./constants");
@@ -110,7 +111,7 @@ class ArticleEdit extends React.Component {
   onSaveClick() {
     const { onSave } = this.props;
     const { title, date, editorState } = this.state;
-    onSave({ title, content: convertToRaw(editorState.getCurrentContent()), date });
+    onSave({ title, content: sanitizeRawContent(convertToRaw(editorState.getCurrentContent())), date });
   }
 
   uploadImageCallBack(file) {
@@ -169,6 +170,8 @@ class ArticleEdit extends React.Component {
               editorClassName="editorClassName"
               onEditorStateChange={this.onEditorStateChange}
               toolbar={{
+                options: TOOLBAR_OPTIONS,
+                link: { defaultTargetOption: "_blank" },
                 image: {
                   uploadCallback: this.uploadImageCallBack,
                   alt: { present: true, mandatory: false },
@@ -214,7 +217,7 @@ class ArticleEditWrapper extends React.Component {
     const articleContent = article
       ? {
           title: article.title,
-          editorState: EditorState.createWithContent(convertFromRaw(article.content)),
+          editorState: EditorState.createWithContent(convertFromRaw(sanitizeRawContent(article.content))),
           date: article.date
         }
       : {

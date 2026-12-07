@@ -7,9 +7,10 @@ import { Editor } from "react-draft-wysiwyg";
 import "react-draft-wysiwyg/dist/react-draft-wysiwyg.css";
 
 const { BlogArticle, BlogSidebar } = require("./blog");
+const { sanitizeRawContent } = require("./safe-content");
 
 const ReadOnlyEditor = ({ rawState }) => {
-  const storedState = EditorState.createWithContent(convertFromRaw(rawState));
+  const storedState = EditorState.createWithContent(convertFromRaw(sanitizeRawContent(rawState)));
   return (
     <div className="readonly-editor lh-copy measure-wide">
       <Editor editorState={storedState} toolbarHidden readOnly={true} />

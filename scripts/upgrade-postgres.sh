@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-# shellcheck source=_prod-compose.sh
+# shellcheck source-path=SCRIPTDIR source=_prod-compose.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_prod-compose.sh"
 
 NEW_VERSION=17

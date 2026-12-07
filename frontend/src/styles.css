@@ -50,6 +50,17 @@ h3 {
   padding-top: 50px;
 }
 
+.api-error {
+  width: calc(100% - 2rem);
+  max-width: 72rem;
+  margin: 1rem auto 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid #ffb3ad;
+  background: #fff7f6;
+  color: #8b1a12;
+  font-size: 0.875rem;
+}
+
 .ReactTable {
   font-size: 14px;
   color: #4a4a4a;

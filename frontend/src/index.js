@@ -1,13 +1,12 @@
 const React = require("react");
 const ReactDOM = require("react-dom");
 const autoBind = require("react-autobind");
-const { Route, Router, Link } = require("react-router-dom");
+const { Route, Router, Link, Redirect } = require("react-router-dom");
 const { Provider, observer, inject } = require("mobx-react");
 const Store = require("./store");
 const omit = require("lodash.omit");
 
 const history = require("./services/history");
-const Auth = require("./services/auth");
 
 const Header = require("./header");
 const SearchResults = require("./search-results");
@@ -34,9 +33,15 @@ const Footer = () => (
   </div>
 );
 
+const removeTrailingSlash = ({ location }) => (
+  <Redirect to={{ pathname: location.pathname.replace(/\/+$/, ""), search: location.search }} />
+);
+
+@inject("store")
+@observer
 class DefaultLayout extends React.Component {
   render() {
-    const { content, noFooter } = this.props;
+    const { content, noFooter, store } = this.props;
     const cleanProps = omit(this.props, ["store"]);
     return (
       <Route
@@ -46,6 +51,7 @@ class DefaultLayout extends React.Component {
             <Header {...cleanProps} {...matchProps} />
             <div className="content">
               <div className="w-100 center">
+                {store.apiError && <div className="api-error center">{store.apiError}</div>}
                 {React.cloneElement(content, Object.assign({}, matchProps, cleanProps))}
                 {!noFooter && <Footer />}
               </div>
@@ -63,11 +69,11 @@ class App extends React.Component {
 
     autoBind(this);
 
-    this.auth = new Auth();
+    this.store = new Store();
+    this.auth = this.store.auth;
   }
 
   handleAuthentication(nextState) {
-    console.log(nextState);
     if (/access_token|id_token|error/.test(nextState.location.hash)) {
       this.auth.handleAuthentication();
     }
@@ -75,9 +81,15 @@ class App extends React.Component {
 
   render() {
     return (
-      <Provider store={new Store()}>
+      <Provider store={this.store}>
         <Router history={history}>
           <div>
+            <Route exact={true} strict={true} path="/documents/general/" render={removeTrailingSlash} />
+            <Route exact={true} strict={true} path="/documents/regional/" render={removeTrailingSlash} />
+            <Route exact={true} strict={true} path="/documents/bulletin/" render={removeTrailingSlash} />
+            <Route exact={true} strict={true} path="/document/general/:hash/" render={removeTrailingSlash} />
+            <Route exact={true} strict={true} path="/document/regional/:hash/" render={removeTrailingSlash} />
+
             <DefaultLayout exact={true} path="/" content={<SearchResults />} />
             {/* <DefaultLayout exact={true} path="/articles/" content={<Blog />} /> */}
             {/* <DefaultLayout exact={true} path="/articles/:year/:month" content={<Blog />} /> */}
@@ -110,10 +122,20 @@ class App extends React.Component {
               render={props => {
                 const isAuth = this.auth.isAuthenticated();
                 const isAdmin = this.auth.isAdmin();
-                console.log(isAuth, isAdmin);
 
                 if (isAuth && isAdmin) {
                   return <DefaultLayout exact={true} admin path="/admin" content={<AdminHome />} {...props} />;
+                } else if (!this.auth.isConfigured()) {
+                  return (
+                    <div className="app sans-serif">
+                      <Header {...props} />
+                      <div className="content">
+                        <div className="w-70 p5 center">
+                          <h3 className="red">Panel administratora wymaga konfiguracji logowania.</h3>
+                        </div>
+                      </div>
+                    </div>
+                  );
                 } else {
                   this.auth.login();
                   return null;
@@ -126,7 +148,5 @@ class App extends React.Component {
     );
   }
 }
-
-const store = require("./store");
 
 ReactDOM.render(<App />, document.getElementById("app"));

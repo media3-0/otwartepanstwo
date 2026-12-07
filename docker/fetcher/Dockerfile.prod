@@ -1,37 +1,24 @@
-FROM ubuntu:latest
-FROM node:10
+FROM node:24-bookworm-slim
 
-RUN printf "deb http://archive.debian.org/debian/ jessie main\ndeb-src http://archive.debian.org/debian/ jessie main\ndeb http://security.debian.org jessie/updates main\ndeb-src http://security.debian.org jessie/updates main" > /etc/apt/sources.list
+# poppler-utils: pdftotext (pdf-text-extract), dumb-init: proper PID 1 for signals/zombies.
+# Chromium is NOT installed: the active crawlers use plain HTTP/JSON. Only the dormant
+# bulletin/regional crawlers need Puppeteer — see README "crawlers" before re-enabling them.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends poppler-utils ca-certificates tzdata dumb-init \
+  && rm -rf /var/lib/apt/lists/*
 
-RUN echo "Acquire::Check-Valid-Until \"false\";" > /etc/apt/apt.conf.d/100disablechecks
+ENV TZ=Europe/Warsaw \
+    NODE_ENV=production \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
 
-RUN apt-get update
-RUN apt-get -y upgrade
-RUN apt-get -y install rsyslog
+RUN npm install -g wait-on@8
 
-RUN apt-get -y install poppler-utils libgconf-2-4
-RUN apt-get -y install tzdata
-RUN apt-get install -yq gconf-service libasound2 libatk1.0-0 libc6 libcairo2 libcups2 libdbus-1-3 \
-libexpat1 libfontconfig1 libgcc1 libgconf-2-4 libgdk-pixbuf2.0-0 libglib2.0-0 libgtk-3-0 libnspr4 \
-libpango-1.0-0 libpangocairo-1.0-0 libstdc++6 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 \
-libxcursor1 libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 libxss1 libxtst6 \
-fonts-ipafont-gothic fonts-wqy-zenhei fonts-thai-tlwg fonts-kacst ttf-freefont \
-ca-certificates fonts-liberation libappindicator1 libnss3 lsb-release xdg-utils wget && \
-wget https://github.com/Yelp/dumb-init/releases/download/v1.2.1/dumb-init_1.2.1_amd64.deb && \
-dpkg -i dumb-init_*.deb && rm -f dumb-init_*.deb && \
-apt-get clean && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
-
-ADD https://github.com/Yelp/dumb-init/releases/download/v1.2.0/dumb-init_1.2.0_amd64 /usr/local/bin/dumb-init
-RUN chmod +x /usr/local/bin/dumb-init
-
-RUN ln -fs /usr/share/zoneinfo/Europe/Warsaw /etc/localtime && dpkg-reconfigure -f noninteractive tzdata
-
-# set up script
 WORKDIR /app
+
+COPY fetcher/package.json fetcher/yarn.lock ./
+RUN yarn install --frozen-lockfile --production --non-interactive && yarn cache clean
+
 COPY fetcher .
 
-RUN yarn global add wait-on
-RUN yarn install
-
-# CMD rsyslogd && cron && tail -F /var/log/cron.log /var/log/syslog
-CMD wait-on -l tcp:db:5432 && yarn install && yarn start
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["sh", "-c", "wait-on -l tcp:db:5432 && exec node index.js"]

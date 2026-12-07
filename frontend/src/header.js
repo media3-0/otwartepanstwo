@@ -1,11 +1,13 @@
 const React = require("react");
 const autoBind = require("react-autobind");
 const { Link } = require("react-router-dom");
-const queryString = require("query-string");
 const { observer, inject } = require("mobx-react");
-const { removeNullKeys } = require("./utils");
 
 const { Loader } = require("./loader");
+
+// Link to the courts site; override with COURTS_URL at build time, or set COURTS_URL=off to hide it.
+const COURTS_URL = process.env.COURTS_URL || "http://sady.otwartepanstwo.pl";
+const SHOW_COURTS_LINK = COURTS_URL !== "off";
 
 @inject("store")
 @observer
@@ -29,8 +31,10 @@ class Header extends React.Component {
   }
 
   render() {
-    const isAuthenticated = this.props.store.auth.isAuthenticated();
-    const { email } = this.props.store.auth.getUser();
+    const { auth } = this.props.store;
+    const isAuthConfigured = auth.isConfigured();
+    const isAuthenticated = auth.isAuthenticated();
+    const { email } = auth.getUser();
     return (
       <div>
         <Loader visible={this.props.store.fetching} />
@@ -44,9 +48,11 @@ class Header extends React.Component {
                 <a className="mr2 f6" href="/documents/general">
                   Dokumenty
                 </a>
-                <a className="mr2 f6" href="http://sady.otwartepanstwo.pl">
-                  Sądy
-                </a>
+                {SHOW_COURTS_LINK && (
+                  <a className="mr2 f6" href={COURTS_URL}>
+                    Sądy
+                  </a>
+                )}
                 {/* <a className="mr2 f6" href="/"> */}
                 {/*   Blog */}
                 {/* </a> */}
@@ -58,22 +64,23 @@ class Header extends React.Component {
 
             <div className="flex">
               <div>
-                {isAuthenticated ? (
-                  <div className="dropdown">
-                    <button className="dropbtn flex justify-center items-center dim pointer">
-                      <i className="material-icons">person</i>
-                      {email}
-                    </button>
-                    <div className="dropdown-content">
-                      <Link to="/subscriptions">Subskrypcje</Link>
-                      <a onClick={this.handleLogout}>Wyloguj</a>
+                {isAuthConfigured &&
+                  (isAuthenticated ? (
+                    <div className="dropdown">
+                      <button className="dropbtn flex justify-center items-center dim pointer">
+                        <i className="material-icons">person</i>
+                        {email}
+                      </button>
+                      <div className="dropdown-content">
+                        <Link to="/subscriptions">Subskrypcje</Link>
+                        <a onClick={this.handleLogout}>Wyloguj</a>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <button className="dropbtn flex justify-center items-center dim pointer" onClick={this.handleLogin}>
-                    Zaloguj
-                  </button>
-                )}
+                  ) : (
+                    <button className="dropbtn flex justify-center items-center dim pointer" onClick={this.handleLogin}>
+                      Zaloguj
+                    </button>
+                  ))}
               </div>
             </div>
           </div>

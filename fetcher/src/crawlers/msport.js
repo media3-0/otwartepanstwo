@@ -1,129 +1,116 @@
-// Generic 2
-const puppeteer = require("puppeteer");
+// Dziennik Urzędowy Ministra Sportu i Turystyki — server-rendered HTML on gov.pl.
+// Stary e-dziennik.msport.gov.pl nie odpowiada; dziennik żyje pod
+//   https://www.gov.pl/web/sport/dzienniki-urzedowe
+// jako lista podstron rocznych (po jednej na rok), z których każda zawiera akty
+// jako <a class="file-download" href="/attachment/{UUID}">{tytuł incl. "z dnia ..."}</a>.
+// To nie jest rejestr (brak pageId/JSON), więc parsujemy HTML jak gus/gddkia.
 const cheerio = require("cheerio");
-const { flatten } = require("lodash");
 const async = require("async");
 const { EventEmitter } = require("events");
 
 const logger = require("../logger");
+const { fetchText } = require("../utils");
 
-const MAIN_URL = "http://e-dziennik.msport.gov.pl/";
-const SOURCE_NAME = "Elektroniczne Dzienniki Urzędowe Ministra Sportu i Turystyki";
+const GOV_PL = "https://www.gov.pl";
+const LANDING = `${GOV_PL}/web/sport/dzienniki-urzedowe`;
+const SOURCE_NAME = "Dziennik Urzędowy Ministra Sportu i Turystyki";
+const MAX_YEARS = parseInt(process.env.CRAWLER_MAX_YEARS, 10) || Infinity;
+const MAX_PER_YEAR = parseInt(process.env.CRAWLER_MAX_PER_YEAR, 10) || Infinity;
 
-const { formatFromDotToDash } = require("../utils");
+const PL_MONTHS = {
+  stycznia: "01",
+  lutego: "02",
+  marca: "03",
+  kwietnia: "04",
+  maja: "05",
+  czerwca: "06",
+  lipca: "07",
+  sierpnia: "08",
+  września: "09",
+  października: "10",
+  listopada: "11",
+  grudnia: "12"
+};
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+const pad = n => String(n).padStart(2, "0");
+
+const dateFromTitle = title => {
+  if (!title) return undefined;
+  const m = title.replace(/\s+/g, " ").match(/z dnia (\d{1,2}) (\w+) (\d{4})/);
+  if (!m || !PL_MONTHS[m[2].toLowerCase()]) return undefined;
+  return `${m[3]}-${PL_MONTHS[m[2].toLowerCase()]}-${pad(m[1])}`;
+};
+
+// Acts are titled "ZARZĄDZENIE NR 1 ...", "OBWIESZCZENIE ...", etc.
+const typeFromTitle = title => {
+  const m = (title || "").match(/^(ZARZĄDZENIE|OBWIESZCZENIE|KOMUNIKAT|DECYZJA|POROZUMIENIE|UMOWA)/i);
+  if (!m) return undefined;
+  const w = m[1].toLowerCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+
+const parseYear = async url => {
+  let html;
+  try {
+    html = await fetchText(url);
+  } catch (err) {
+    logger.warn(`MSport: fetch failed ${url} - ${err}`);
+    return [];
+  }
+
+  const $ = cheerio.load(html);
+  const out = [];
+  $('a.file-download[href^="/attachment/"]').each((i, a) => {
+    const title = $(a).text().replace(/\s+/g, " ").trim();
+    const href = $(a).attr("href");
+    const date = dateFromTitle(title);
+    if (!title || !href || !date) return;
+    out.push({
+      title,
+      type: typeFromTitle(title),
+      sourceName: SOURCE_NAME,
+      url: `${GOV_PL}${href}`,
+      date,
+      updateDate: date,
+      ocr: false
+    });
+  });
+
+  return out;
+};
 
 const crawl = async emitter => {
-  const browserOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
+  let landing;
+  try {
+    landing = await fetchText(LANDING);
+  } catch (err) {
+    logger.error(`MSport: landing fetch failed - ${err}`);
+    return;
+  }
 
-  const browser = await puppeteer.launch(browserOpts);
-  const page = await browser.newPage();
-  await page.goto(MAIN_URL, { waitUntil: "networkidle0" });
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const YEARS_SELECTOR =
-    "body > div > div.container.main-container > div:nth-child(2) > div > div.page-header.clearfix > div.form-inline.form--years > div > select:nth-child(2)";
-
-  const ITEM_SELECTOR =
-    "body > div > div.container.main-container > div:nth-child(2) > div > abc-act-grid > div > table > tbody > tr";
-
-  const yearsData = $(YEARS_SELECTOR + " option")
-    .map((i, d) => $(d).text())
-    .get();
-
-  return new Promise(resolve => {
-    async.mapLimit(
-      yearsData,
-      1,
-      async current => {
-        logger.debug(`Processing ${current}`);
-
-        const newPage = await browser.newPage();
-        await newPage.goto(MAIN_URL, { waitUntil: "networkidle0" });
-
-        let content = await newPage.content();
-        let $ = cheerio.load(content);
-
-        const toSelect = $(YEARS_SELECTOR + " option")
-          .map((i, d) => ({ label: $(d).text(), value: $(d).val() }))
-          .get()
-          .find(d => d.label === current);
-
-        const currentlySelected = $(YEARS_SELECTOR).val();
-
-        if (currentlySelected !== toSelect.value) {
-          const watcherForResponse = newPage.waitForResponse(() => true);
-
-          await newPage.select(YEARS_SELECTOR, toSelect.value);
-
-          await watcherForResponse;
-
-          await sleep(5000);
-
-          content = await newPage.content();
-          $ = cheerio.load(content);
-        }
-
-        const items = flatten(
-          $(ITEM_SELECTOR)
-            .map((i, d) => {
-              const title =
-                "zarządzenie " +
-                $(d)
-                  .find("td.act__item-desc.item-desc-td > a")
-                  .text()
-                  .trim();
-              const date = $(d)
-                .find("td.acts__publish-date.ng-binding")
-                .text()
-                .trim();
-              const updatedate = $(d)
-                .find("td.acts__date > div > div:nth-child(1) > span")
-                .text()
-                .trim();
-              const url =
-                MAIN_URL +
-                $(d)
-                  .find("td.acts__pdf.text-right > a")
-                  .attr("href");
-
-              return {
-                title,
-                date: formatFromDotToDash(date)
-                  .split("-")
-                  .reverse()
-                  .join("-"),
-                updateDate: formatFromDotToDash(updatedate)
-                  .split("-")
-                  .reverse()
-                  .join("-"),
-                url,
-                sourceName: SOURCE_NAME,
-                ocr: false
-              };
-            })
-            .get()
-        );
-
-        emitter.emit("entity", items);
-
-        return items;
-      },
-
-      async (err, results) => {
-        await browser.close();
-        resolve(flatten(results));
-      }
-    );
+  const $ = cheerio.load(landing);
+  const yearLinks = new Map(); // year -> url
+  $("a").each((i, a) => {
+    const href = $(a).attr("href") || "";
+    const m = href.match(/^\/web\/sport\/dziennik-urzedowy-ministra-sport[a-z-]*-(\d{4})$/);
+    if (m) yearLinks.set(m[1], `${GOV_PL}${href}`);
   });
+
+  const years = [...yearLinks.keys()].sort((a, b) => b - a).slice(0, MAX_YEARS);
+
+  await new Promise(resolve =>
+    async.eachSeries(
+      years,
+      (year, cb) =>
+        parseYear(yearLinks.get(year)).then(items => {
+          const sliced = items.slice(0, MAX_PER_YEAR);
+          logger.debug(`MSport ${year}: emitting ${sliced.length} acts`);
+          emitter.emit("entity", sliced);
+          cb();
+        }, cb),
+      () => resolve()
+    )
+  );
 };
 
 module.exports = () => {

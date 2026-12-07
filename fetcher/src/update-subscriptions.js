@@ -8,7 +8,11 @@ const { groupBy, template, flatten, pick } = require("lodash");
 
 const SUBSCRIPTIONS_TABLE = "subscriptions";
 const DOCUMENTS_TABLE = "documents";
-const MAIN_URL = process.env.MAIN_URL || "http://localhost:8080/";
+// Public address of the site, used for links in notification emails (trailing slash is stripped).
+const MAIN_URL = (process.env.MAIN_URL || "http://localhost:8080").replace(/\/+$/, "");
+const MAILGUN_DOMAIN = process.env.MAILGUN_DOMAIN;
+const MAILGUN_HOST = process.env.MAILGUN_HOST || "api.eu.mailgun.net";
+const MAIL_FROM = process.env.MAIL_FROM || (MAILGUN_DOMAIN ? `noreply@${MAILGUN_DOMAIN}` : "noreply@otwartepanstwo.pl");
 const EMAIL_TEMPLATE = fs.readFileSync(path.join(__dirname, "./notification-email.ejs"), { encoding: "utf8" });
 
 const CONCURRENT_USERS = 10;
@@ -70,7 +74,7 @@ const sendEmails = ({ emails, mg }, callback) => {
   async.mapLimit(emails, 2, ({ email, text }) => {
     mg.messages().send(
       {
-        from: "noreply@otwartepanstwo.pl",
+        from: MAIL_FROM,
         to: email,
         subject: "Powiadomienie",
         text
@@ -81,10 +85,15 @@ const sendEmails = ({ emails, mg }, callback) => {
 };
 
 module.exports = async ({ db }) => {
+  if (!process.env.MAILGUN_API_KEY || !MAILGUN_DOMAIN) {
+    console.warn("MAILGUN_API_KEY / MAILGUN_DOMAIN not set — skipping subscription emails");
+    return;
+  }
+
   const config = {
-    host: "api.eu.mailgun.net",
+    host: MAILGUN_HOST,
     apiKey: process.env.MAILGUN_API_KEY,
-    domain: process.env.MAILGUN_DOMAIN
+    domain: MAILGUN_DOMAIN
   };
 
   const mg = mailgun(config);

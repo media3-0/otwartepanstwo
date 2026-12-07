@@ -1,110 +1,81 @@
-const puppeteer = require("puppeteer");
+// Dziennik Urzędowy ABW — server-rendered HTML (www.abw.gov.pl/ABW/dziennik).
+// Year pages list positions with ELI/RDFa metadata; the PDF lives on the
+// position page as a /download/ link (the ".pdf" alias serves a smaller file).
 const cheerio = require("cheerio");
-const { flatten } = require("lodash");
 const async = require("async");
 const { EventEmitter } = require("events");
 
 const logger = require("../logger");
+const { fetchText } = require("../utils");
 
-const MAIN_URL = "http://www.abw.gov.pl/";
-const SOURCE_NAME = "Dzienniki Urzędowe Agencji Bezpieczeństwa Wewnętrznego";
+const HOST = "https://www.abw.gov.pl";
+const MAIN_URL = `${HOST}/ABW/dziennik`;
+const SOURCE_NAME = "Dziennik Urzędowy Agencji Bezpieczeństwa Wewnętrznego";
+const MAX_YEARS = parseInt(process.env.CRAWLER_MAX_YEARS, 10) || Infinity;
+const MAX_PER_YEAR = parseInt(process.env.CRAWLER_MAX_PER_YEAR, 10) || Infinity;
 
-const simpleDOMListParser = async (browser, url, path, parse) => {
-  const page = await browser.newPage();
-  await page.goto(url);
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const results = $(path)
-    .map((i, link) => parse($(link)))
-    .get();
-
-  await page.close();
-
-  return results;
-};
-
-const simpleDOMGet = async (browser, url, path, parse) => {
-  const page = await browser.newPage();
-  await page.goto(url);
-
-  const content = await page.content();
-  const $ = cheerio.load(content);
-
-  const result = parse($(path));
-
-  await page.close();
-
-  return result;
+const resolvePdf = async positionPath => {
+  const html = await fetchText(`${HOST}${positionPath}`);
+  const $ = cheerio.load(html);
+  const href = $('a[href^="/download/"]').first().attr("href");
+  return href ? `${HOST}${href}` : null;
 };
 
 const crawl = async emitter => {
-  const browserOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
+  const indexHtml = await fetchText(MAIN_URL);
+  const $idx = cheerio.load(indexHtml);
 
-  const browser = await puppeteer.launch(browserOpts);
+  const years = $idx('a[href^="/ABW/dziennik/"]')
+    .map((i, a) => $idx(a).attr("href"))
+    .get()
+    .filter(h => /\/ABW\/dziennik\/\d{4}$/.test(h));
+  const yearUrls = [...new Set(years)].sort().reverse().slice(0, MAX_YEARS);
 
-  const years = await simpleDOMListParser(browser, MAIN_URL + "ABW/dziennik", "nav ul li a", data => ({
-    url: MAIN_URL + data.attr("href"),
-    year: parseInt(data.text())
-  }));
+  await new Promise(resolve =>
+    async.eachSeries(
+      yearUrls,
+      (yearPath, cb) => {
+        (async () => {
+          const html = await fetchText(`${HOST}${yearPath}`);
+          const $ = cheerio.load(html);
+          const rows = $('td[property="eli:title"]')
+            .map((i, td) => ({
+              title: $(td).find("a").text().trim(),
+              positionPath: $(td).find("a").attr("href"),
+              date: $(td)
+                .closest("tr")
+                .find('[property="eli:date_publication"]')
+                .attr("content")
+            }))
+            .get()
+            .filter(r => r.title && r.positionPath && r.date)
+            .slice(0, MAX_PER_YEAR);
 
-  const links = await new Promise((resolve, reject) =>
-    async.mapLimit(
-      years,
-      1,
-      async current => {
-        return await simpleDOMListParser(
-          browser,
-          current.url,
-          "#table-listing table tbody tr td:nth-child(2) a",
-          // This line is because in 2017 there is empty row at the bottom :|
-          data => (!!data.text() ? MAIN_URL + data.attr("href") : null)
-        );
+          const items = [];
+          await new Promise(res =>
+            async.mapLimit(
+              rows,
+              3,
+              (r, icb) =>
+                resolvePdf(r.positionPath).then(
+                  url => icb(null, url ? { title: r.title, sourceName: SOURCE_NAME, url, date: r.date, updateDate: r.date, ocr: false } : null),
+                  err => {
+                    logger.warn(`ABW: PDF resolve failed ${r.positionPath} - ${err}`);
+                    icb(null, null);
+                  }
+                ),
+              (err, results) => {
+                (results || []).filter(Boolean).forEach(it => items.push(it));
+                res();
+              }
+            )
+          );
+
+          logger.debug(`ABW ${yearPath}: emitting ${items.length} acts`);
+          emitter.emit("entity", items);
+        })().then(cb, cb);
       },
-      async (err, results) => {
-        if (err) {
-          logger.error(err);
-          reject(err);
-        }
-        resolve(flatten(results));
-      }
-    )
-  );
-
-  return await new Promise((resolve, reject) =>
-    async.mapLimit(
-      links,
-      10,
-      async current => {
-        const entity = await simpleDOMGet(browser, current, "#content", node => ({
-          title: node.find("#content_roczniki > div:nth-child(2) > ins:nth-child(3)").text(),
-          url: MAIN_URL + node.find("#zalaczniki > ul > li:nth-child(1) > a").attr("href"),
-          date: node
-            .find("#content_roczniki > div:nth-child(1) > ins:nth-child(4) > div.form_text")
-            .text()
-            .split(".")
-            .reverse()
-            .join("-"),
-          sourceName: SOURCE_NAME,
-          ocr: false
-        }));
-
-        emitter.emit("entity", [entity]);
-
-        return entity;
-      },
-      async (err, results) => {
-        if (err) {
-          logger.error(err);
-          reject(err);
-        }
-        await browser.close();
-        resolve(flatten(results));
-      }
+      () => resolve()
     )
   );
 };

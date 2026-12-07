@@ -10,7 +10,7 @@ const request = require("request-promise");
 const logger = require("./logger");
 const createRunCrawlers = require("./run-crawlers");
 const updateSubscriptions = require("./update-subscriptions");
-const { parseEnvArray } = require("./utils");
+const { parseEnvArray, USER_AGENT } = require("./utils");
 
 const IS_DEV = process.env.NODE_ENV === "development";
 const DOCUMENTS_TABLE = "documents";
@@ -60,7 +60,10 @@ const fetchAndParse = ({ url, hash }) => {
       method: "GET",
       encoding: "binary",
       headers: {
-        "Content-type": "applcation/pdf"
+        "Content-type": "application/pdf",
+        // some journal hosts (KNF, MON) reset connections on non-browser requests
+        "User-Agent": USER_AGENT,
+        "Accept-Language": "pl-PL,pl;q=0.9,en;q=0.8"
       }
     })
       .then(response => {

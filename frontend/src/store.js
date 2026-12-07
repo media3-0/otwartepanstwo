@@ -10,37 +10,63 @@ const DEFAULT_HEADERS = {
   "Content-Type": "application/json"
 };
 
+const jsonFetch = (url, options) =>
+  fetch(url, options).then(resp => {
+    const contentType = resp.headers.get("content-type") || "";
+
+    if (!resp.ok) {
+      throw new Error(`API request failed with status ${resp.status}`);
+    }
+
+    if (!contentType.includes("application/json")) {
+      throw new Error("API did not return JSON");
+    }
+
+    return resp.json();
+  });
+
+const apiFetch = (path, options) => jsonFetch(`${API_URL}${path}`, options);
+
+const authHeaders = token => Object.assign({}, DEFAULT_HEADERS, token ? { Authorization: `Bearer ${token}` } : {});
+
 const getFetch = path =>
-  fetch(`${API_URL}${path}`, {
+  apiFetch(path, {
     method: "GET",
     headers: DEFAULT_HEADERS
-  }).then(resp => resp.json());
+  });
 
 const getSpecificFetch = (path, id) =>
-  fetch(`${API_URL}${path}/${id}`, {
+  apiFetch(`${path}/${id}`, {
     method: "GET",
     headers: DEFAULT_HEADERS
-  }).then(resp => resp.json());
+  });
 
 const addNewFetch = (path, body, token) =>
-  fetch(`${API_URL}${path}`, {
+  apiFetch(path, {
     method: "POST",
-    headers: Object.assign(DEFAULT_HEADERS, { Authorization: `Bearer ${token}` }),
+    headers: authHeaders(token),
     body: JSON.stringify(body)
-  }).then(resp => resp.json());
+  });
 
 const updateFetch = (path, id, body, token) =>
-  fetch(`${API_URL}${path}/${id}`, {
+  apiFetch(`${path}/${id}`, {
     method: "PUT",
-    headers: Object.assign(DEFAULT_HEADERS, { Authorization: `Bearer ${token}` }),
+    headers: authHeaders(token),
     body: JSON.stringify(body)
-  }).then(resp => resp.json());
+  });
 
 const deleteFetch = (path, id, token) =>
-  fetch(`${API_URL}${path}/${id}`, {
+  apiFetch(`${path}/${id}`, {
     method: "DELETE",
-    headers: Object.assign(DEFAULT_HEADERS, { Authorization: `Bearer ${token}` })
-  }).then(resp => resp.json());
+    headers: authHeaders(token)
+  });
+
+const normalizeList = value => (Array.isArray(value) ? value.filter(Boolean).sort() : []);
+
+const normalizePaginatedResponse = response => ({
+  data: response && Array.isArray(response.data) ? response.data : [],
+  totalPages: response && response.totalPages ? response.totalPages : 0
+});
 
 class Store {
   constructor() {
@@ -74,24 +100,38 @@ class Store {
 
   @observable
   articles = [];
+  @observable
+  apiError = null;
+
+  @action
+  clearApiError() {
+    this.apiError = null;
+  }
+
+  @action
+  handleApiError() {
+    this.apiError = "Nie udało się pobrać danych z API. Sprawdź, czy backend jest uruchomiony.";
+    this.fetching = false;
+  }
 
   @action
   fetchSubscriptions() {
+    if (!this.auth.isAuthenticated()) {
+      this.subscriptions = [];
+      return Promise.resolve([]);
+    }
+
     const token = this.auth.getToken();
 
-    // if (!this.auth.isAuthenticated()) {
-    //   return;
-    // }
-
-    fetch("/api/regional/keywords", {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
+    return apiFetch("/subscriptions", {
+      method: "GET",
+      headers: authHeaders(token)
     })
-      .then(res => res.json())
       .then(subscriptions => {
-        console.log(subscriptions);
-        // this.subscriptions = subscriptions;
+        this.subscriptions = Array.isArray(subscriptions) ? subscriptions : [];
+      })
+      .catch(() => {
+        this.subscriptions = [];
       });
   }
 
@@ -99,118 +139,137 @@ class Store {
   addSubscription(search) {
     const token = this.auth.getToken();
     this.fetching = true;
-    fetch("/api/subscriptions", {
+    this.clearApiError();
+
+    apiFetch("/subscriptions", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-        "Content-Type": "application/json"
-      },
+      headers: authHeaders(token),
       body: JSON.stringify({ search: search.search, documentSource: search.sourceName })
-    }).then(() => {
-      this.fetchSubscriptions();
-      this.fetching = false;
-    });
+    })
+      .then(() => {
+        this.fetchSubscriptions();
+        this.fetching = false;
+      })
+      .catch(() => this.handleApiError());
   }
 
   deleteSubsciption(searchPhrase) {
     const token = this.auth.getToken();
     this.fetching = true;
+    this.clearApiError();
+
     if (searchPhrase) {
-      fetch("/api/subscriptions", {
+      apiFetch("/subscriptions", {
         method: "delete",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json"
-        },
+        headers: authHeaders(token),
         body: JSON.stringify({ search: searchPhrase })
-      }).then(res => {
-        this.fetching = false;
-        if (res.ok) {
+      })
+        .then(() => {
+          this.fetching = false;
           this.subscriptions = this.subscriptions.filter(s => s.searchPhrase !== searchPhrase);
-        }
-      });
+        })
+        .catch(() => this.handleApiError());
+    } else {
+      this.fetching = false;
     }
   }
 
   @action
   fetchSourceNames() {
-    fetch("/api/general/source-names")
-      .then(res => res.json())
+    apiFetch("/general/source-names")
       .then(sourceNames => {
-        this.sourceNames = sourceNames.sort();
+        this.sourceNames = normalizeList(sourceNames);
+      })
+      .catch(() => {
+        this.sourceNames = [];
       });
   }
 
   @action
   fetchRegionalSourceNames() {
-    fetch("/api/regional/source-names")
-      .then(res => res.json())
+    apiFetch("/regional/source-names")
       .then(sourceNames => {
-        this.sourceNames = sourceNames.sort();
+        this.sourceNames = normalizeList(sourceNames);
+      })
+      .catch(() => {
+        this.sourceNames = [];
       });
   }
 
   @action
   fetchRegionalKeywords() {
-    fetch("/api/regional/keywords")
-      .then(res => res.json())
+    apiFetch("/regional/keywords")
       .then(keywords => {
-        this.keywords = keywords.sort();
+        this.keywords = normalizeList(keywords);
+      })
+      .catch(() => {
+        this.keywords = [];
       });
   }
 
   @action
   fetchRegionalPublishers() {
-    fetch("/api/regional/publishers")
-      .then(res => res.json())
+    apiFetch("/regional/publishers")
       .then(publishers => {
-        this.publishers = publishers.sort();
+        this.publishers = normalizeList(publishers);
+      })
+      .catch(() => {
+        this.publishers = [];
       });
   }
 
   @action
   fetchTypeNames() {
-    fetch("/api/general/type-names")
-      .then(res => res.json())
+    apiFetch("/general/type-names")
       .then(typeNames => {
-        this.typeNames = typeNames.sort();
+        this.typeNames = normalizeList(typeNames);
+      })
+      .catch(() => {
+        this.typeNames = [];
       });
   }
 
   @action
   fetchBulletinTypeNames() {
-    fetch("/api/bulletin/type-names")
-      .then(res => res.json())
+    apiFetch("/bulletin/type-names")
       .then(typeNames => {
-        this.typeNames = typeNames.sort();
+        this.typeNames = normalizeList(typeNames);
+      })
+      .catch(() => {
+        this.typeNames = [];
       });
   }
 
   @action
   fetchBulletinOrdererNames() {
-    fetch("/api/bulletin/orderer-names")
-      .then(res => res.json())
+    apiFetch("/bulletin/orderer-names")
       .then(names => {
-        this.ordererNames = names.sort();
+        this.ordererNames = normalizeList(names);
+      })
+      .catch(() => {
+        this.ordererNames = [];
       });
   }
 
   @action
   fetchBulletinOrdererLocations() {
-    fetch("/api/bulletin/orderer-locations")
-      .then(res => res.json())
+    apiFetch("/bulletin/orderer-locations")
       .then(names => {
-        this.ordererLocations = names.sort();
+        this.ordererLocations = normalizeList(names);
+      })
+      .catch(() => {
+        this.ordererLocations = [];
       });
   }
 
   @action
   fetchBulletinOrdererRegions() {
-    fetch("/api/bulletin/orderer-regions")
-      .then(res => res.json())
+    apiFetch("/bulletin/orderer-regions")
       .then(names => {
-        this.ordererRegions = names.sort();
+        this.ordererRegions = normalizeList(names);
+      })
+      .catch(() => {
+        this.ordererRegions = [];
       });
   }
 
@@ -222,13 +281,19 @@ class Store {
         : "/api/general/documents/";
 
     this.fetching = true;
+    this.clearApiError();
 
-    fetch(url)
-      .then(res => res.json())
+    jsonFetch(url)
       .then(response => {
-        this.documents = response.data;
-        this.totalPages = response.totalPages;
+        const { data, totalPages } = normalizePaginatedResponse(response);
+        this.documents = data;
+        this.totalPages = totalPages;
         this.fetching = false;
+      })
+      .catch(() => {
+        this.documents = [];
+        this.totalPages = 0;
+        this.handleApiError();
       });
   }
 
@@ -240,13 +305,19 @@ class Store {
         : "/api/regional/documents/";
 
     this.fetching = true;
+    this.clearApiError();
 
-    fetch(url)
-      .then(res => res.json())
+    jsonFetch(url)
       .then(response => {
-        this.documents = response.data;
-        this.totalPages = response.totalPages;
+        const { data, totalPages } = normalizePaginatedResponse(response);
+        this.documents = data;
+        this.totalPages = totalPages;
         this.fetching = false;
+      })
+      .catch(() => {
+        this.documents = [];
+        this.totalPages = 0;
+        this.handleApiError();
       });
   }
 
@@ -258,21 +329,34 @@ class Store {
         : "/api/bulletin/documents/";
 
     this.fetching = true;
+    this.clearApiError();
 
-    fetch(url)
-      .then(res => res.json())
+    jsonFetch(url)
       .then(response => {
-        this.documents = response.data;
-        this.totalPages = response.totalPages;
+        const { data, totalPages } = normalizePaginatedResponse(response);
+        this.documents = data;
+        this.totalPages = totalPages;
         this.fetching = false;
+      })
+      .catch(() => {
+        this.documents = [];
+        this.totalPages = 0;
+        this.handleApiError();
       });
   }
 
   @action
   getAllArticles() {
-    getFetch("/articles").then(articles => {
-      this.articles = articles.sort((a, b) => new Date(b.date) - new Date(a.date));
-    });
+    this.clearApiError();
+
+    getFetch("/articles")
+      .then(articles => {
+        this.articles = Array.isArray(articles) ? articles.sort((a, b) => new Date(b.date) - new Date(a.date)) : [];
+      })
+      .catch(() => {
+        this.articles = [];
+        this.handleApiError();
+      });
   }
 
   @action
@@ -280,39 +364,45 @@ class Store {
     if (this.articles.some(article => article.id === id)) {
       return;
     }
-    getSpecificFetch("/articles", id).then(article => {
-      this.articles = this.articles.concat(article);
-    });
+    getSpecificFetch("/articles", id)
+      .then(article => {
+        this.articles = this.articles.concat(article);
+      })
+      .catch(() => this.handleApiError());
   }
 
   @action
   addNewArticle(data) {
-    addNewFetch(
-      "/articles",
-      Object.assign({}, data, { date: moment().format("YYYY-MM-DD") }),
-      this.auth.getToken()
-    ).then(json => {
-      this.articles = this.articles.concat([Object.assign({ id: json.id }, data)]);
-      history.push(`/admin/article/${json.id}`);
-    });
+    addNewFetch("/articles", Object.assign({}, data, { date: moment().format("YYYY-MM-DD") }), this.auth.getToken())
+      .then(json => {
+        this.articles = this.articles.concat([Object.assign({ id: json.id }, data)]);
+        history.push(`/admin/article/${json.id}`);
+      })
+      .catch(() => this.handleApiError());
   }
 
   @action
   updateArticle(id, data) {
-    updateFetch("/articles", id, data, this.auth.getToken()).then(({ id }) => {
-      this.articles = this.articles.map(article => {
-        if (article.id === id) {
-          return Object.assign(article, data);
-        }
-        return article;
+    updateFetch("/articles", id, data, this.auth.getToken())
+      .then(({ id }) => {
+        this.articles = this.articles.map(article => {
+          if (article.id === id) {
+            return Object.assign(article, data);
+          }
+          return article;
+        });
+      })
+      .catch(() => {
+        this.handleApiError();
       });
-    });
   }
 
   deleteArticle({ id }) {
-    deleteFetch("/articles", id, this.auth.getToken()).then(() => {
-      this.articles = this.articles.filter(article => article.id !== id);
-    });
+    deleteFetch("/articles", id, this.auth.getToken())
+      .then(() => {
+        this.articles = this.articles.filter(article => article.id !== id);
+      })
+      .catch(() => this.handleApiError());
   }
 }
 

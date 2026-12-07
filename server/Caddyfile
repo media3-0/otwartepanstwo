@@ -1,0 +1,11 @@
+# TLS front for the nginx "server" service. HTTP is redirected to HTTPS automatically.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# same limit as client_max_body_size in nginx.conf
+	request_body {
+		max_size 5MB
+	}
+
+	reverse_proxy server:80
+}

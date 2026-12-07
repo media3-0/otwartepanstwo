@@ -1,6 +1,5 @@
 const React = require("react");
 const { Link } = require("react-router-dom");
-const mobx = require("mobx");
 
 const { observer, inject } = require("mobx-react");
 
@@ -16,7 +15,6 @@ class Subscriptions extends React.Component {
   }
 
   render() {
-    console.log(mobx.toJS(this.props.store.subscriptions));
     return (
       <div className="w-80 pt2 center">
         <h3 className="red">Moje Subskrypcje</h3>
@@ -50,7 +48,9 @@ class Subscriptions extends React.Component {
                   </div>
                   <Link
                     className="white flex justify-center items-center pa1"
-                    to={`/?search=${obj.searchPhrase}&dateFrom=${obj.lastNotify.slice(0, 10)}`}
+                    to={`/?search=${obj.searchPhrase || ""}&dateFrom=${
+                      obj.lastNotify ? obj.lastNotify.slice(0, 10) : ""
+                    }`}
                   >
                     Pokaż Nowe Dokumenty <i className="material-icons">chevron_right</i>
                   </Link>

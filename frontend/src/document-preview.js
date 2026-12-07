@@ -29,18 +29,21 @@ class SearchPanel extends React.Component {
     const ownProps = props || this.props;
     const { pagesContent } = ownProps;
     const { searchWord } = this.state;
+    const normalizedSearchWord = searchWord ? searchWord.toLowerCase() : "";
 
     ownProps.setSearchHighlight(searchWord);
 
-    if (!searchWord) {
+    if (!normalizedSearchWord || !pagesContent) {
       this.setState({ results: [] });
       return;
     }
 
+    const escapedSearchWord = normalizedSearchWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
     const res = Object.keys(pagesContent).reduce((acc, pageNum) => {
       const pageContent = pagesContent[pageNum];
-      if (pageContent.includes(searchWord)) {
-        const count = (pageContent.match(new RegExp(searchWord, "gi")) || []).length;
+      if (pageContent.includes(normalizedSearchWord)) {
+        const count = (pageContent.match(new RegExp(escapedSearchWord, "gi")) || []).length;
         return acc.concat({ pageNum, count });
       }
       return acc;
@@ -176,6 +179,10 @@ class PDFViewer extends React.Component {
   }
 
   incPage() {
+    if (!this.state.numPages) {
+      return;
+    }
+
     this.jumpToPage(Math.min(this.props.pageNumber + 1, this.state.numPages));
   }
 
@@ -222,9 +229,10 @@ class PDFViewer extends React.Component {
                 onRenderSuccess={this.updateViewContainers}
                 customTextRenderer={textItem => {
                   if (searchFromUrl) {
+                    const normalizedSearch = searchFromUrl.toLowerCase();
                     return textItem.str
                       .toLowerCase()
-                      .split(searchFromUrl)
+                      .split(normalizedSearch)
                       .reduce(
                         (strArray, currentValue, currentIndex) =>
                           currentIndex === 0
@@ -232,7 +240,7 @@ class PDFViewer extends React.Component {
                             : [
                                 ...strArray,
                                 // eslint-disable-next-line react/no-array-index-key
-                                <mark key={currentIndex}>{searchFromUrl}</mark>,
+                                <mark key={currentIndex}>{normalizedSearch}</mark>,
                                 currentValue
                               ],
                         []
@@ -278,16 +286,36 @@ class DocumentPreview extends React.Component {
 
     this.state = {
       numPages: null,
-      info: { title: "", sourceName: "", date: null, lastDownload: null, url: "" }
+      info: null,
+      loading: true,
+      error: null
     };
   }
 
   componentDidMount() {
-    console.log("!");
     fetch(`/api/${this.props.regional ? "regional" : "general"}/documents/?hash=${this.props.match.params.hash}`)
-      .then(res => res.json())
+      .then(res => {
+        const contentType = res.headers.get("content-type") || "";
+
+        if (!res.ok || !contentType.includes("application/json")) {
+          throw new Error("Document API did not return JSON");
+        }
+
+        return res.json();
+      })
       .then(info => {
-        this.setState({ info: info.data[0] });
+        const documentInfo = info && Array.isArray(info.data) ? info.data[0] : null;
+        this.setState({
+          info: documentInfo,
+          loading: false,
+          error: documentInfo ? null : "Nie znaleziono dokumentu."
+        });
+      })
+      .catch(() => {
+        this.setState({
+          loading: false,
+          error: "Nie udało się pobrać informacji o dokumencie."
+        });
       });
   }
 
@@ -297,7 +325,7 @@ class DocumentPreview extends React.Component {
 
     const newSearch = removeNullKeys(Object.assign({}, search, { search: value }));
     this.props.history.push(
-      `/document/${this.props.regional ? "regional" : "general"}/${hash}/?${queryString.stringify(newSearch)}`
+      `/document/${this.props.regional ? "regional" : "general"}/${hash}?${queryString.stringify(newSearch)}`
     );
   }
 
@@ -307,7 +335,7 @@ class DocumentPreview extends React.Component {
 
     const newSearch = removeNullKeys(Object.assign({}, search, { pageNum: parseInt(pageNum) }));
     this.props.history.push(
-      `/document/${this.props.regional ? "regional" : "general"}/${hash}/?${queryString.stringify(newSearch)}`
+      `/document/${this.props.regional ? "regional" : "general"}/${hash}?${queryString.stringify(newSearch)}`
     );
   }
 
@@ -316,9 +344,23 @@ class DocumentPreview extends React.Component {
     const search = queryString.parse(this.props.location.search);
     const pageNum = search.pageNum ? parseInt(search.pageNum) : 1;
     const searchWord = search.search;
-    if (!this.state.info) {
-      return null;
+
+    if (this.state.loading) {
+      return (
+        <div className="w-100 p5 center document-preview flex justify-center items-center">
+          <WrappedSpinner />
+        </div>
+      );
     }
+
+    if (this.state.error) {
+      return (
+        <div className="w-70 p5 center">
+          <h3 className="red">{this.state.error}</h3>
+        </div>
+      );
+    }
+
     return (
       <div className="w-100 p5 center document-preview">
         <div className="flex">

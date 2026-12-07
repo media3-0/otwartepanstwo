@@ -1,7 +1,7 @@
 FROM node:carbon-alpine
 
 WORKDIR /app
-RUN yarn global add wait-on
+RUN yarn global add wait-on@3.3.0
 
 EXPOSE 5000
 

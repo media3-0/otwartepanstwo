@@ -26,5 +26,10 @@
     "request-promise": "^4.2.2",
     "winston": "^3.0.0"
   },
-  "private": true
+  "private": true,
+  "resolutions": {
+    "form-data": "^2.5.6",
+    "qs": "^6.14.1",
+    "tough-cookie": "^4.1.3"
+  }
 }

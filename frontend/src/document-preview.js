@@ -6,7 +6,7 @@ require("react-pdf/dist/Page/AnnotationLayer.css");
 
 // worker file is copied into dist by webpack (copy-webpack-plugin, webpack.common.js)
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-const queryString = require("query-string");
+import queryString from "query-string";
 
 const { WrappedSpinner } = require("./loader");
 

@@ -1,6 +1,19 @@
 # Status scraperów otwartepaństwo — notatka robocza
 
-_Stan na 2026-06-11. Plik roboczy do kontynuacji w terminalu._
+_Stan na 2026-12-07. Plik roboczy do kontynuacji w terminalu._
+
+> **Aktualizacja 2026-12-07:**
+> - `eur-lex`: daily-view EUR-Lex chowa się za AWS WAF (HTTP 202 + JS challenge
+>   dla każdego klienta nie-przeglądarkowego). Crawler przepisany na oficjalny
+>   endpoint Cellar SPARQL Urzędu Publikacji UE (`publications.europa.eu/webapi/rdf/sparql`);
+>   PDF/A po polsku też z Cellar.
+> - `mpit`: `dziennikurzedowy.mrit.gov.pl` przekierowuje na zamknięty rejestr gov.pl
+>   „DU MRiT od 2021 do 2025 r.” → `gov-pl-registers` z `pageId=20466762`.
+>   Od 2026 akty resortu idą do DU Ministra Finansów i Gospodarki (`mfgov-1`).
+> - `minsro`: serwis MKiŚ jest teraz statycznym eksportem z linkami względnymi
+>   (`../…/index.html`) → linki rozwiązywane przez `new URL(href, strona)`.
+> - `mon`: działa po przejściu fetchera na `fetch` z pełnym zestawem nagłówków
+>   przeglądarki (filtr antybotowy zrywał połączenia albo podawał stronę-wyzwanie).
 
 > **Sesja 2026-06-11 (kontynuacja):** naprawiono `eur-lex` (daily-view L+C), wyłączono
 > `gios` i `uprp` (brak prostego źródła; zejście z Puppeteera), posprzątano helpery
@@ -17,9 +30,10 @@ scraperów Puppeteer na lekkie podejścia API/HTML. Wspólne mechanizmy żyją w
 |---|---|---|
 | `abc-pro.js` | ABC PRO ELI REST API (`{host}/api/eli/acts`) | cba, gddkia, knf, minrol, mswia, mz, policja, strazgraniczna, uke |
 | `eli-sejm.js` | Sejm ELI API (`api.sejm.gov.pl/eli`) | dziennik-ustaw (DU), monitor-polski (MP) |
-| `gov-pl-registers.js` | gov.pl registers JSON (`/api/data/registers/search?pageId=`) | cp, mfgov-1, mi, minspraw, msz |
+| `gov-pl-registers.js` | gov.pl registers JSON (`/api/data/registers/search?pageId=`) | cp, mfgov-1, mi, minspraw, msz, **mpit** (MRiT 2021–2025) |
 | `wordpress-dziennik.js` | WP REST (`/wp-json/wp/v2/dziennik`) | men |
-| (własny HTML) | server-rendered + cheerio | abw, gdos, gus, gitd, mon, dziennik-ustaw-na-uchodzctwie, **eur-lex** (daily-view L+C), **msport** (gov.pl), **miir** (MFiPR), **mpit** (MRiT/WP), **minsro** (MKiŚ) |
+| (własny HTML) | server-rendered + cheerio | abw, gdos, gus, gitd, mon, dziennik-ustaw-na-uchodzctwie, **msport** (gov.pl), **miir** (MFiPR), **minsro** (MKiŚ) |
+| Cellar SPARQL | `publications.europa.eu/webapi/rdf/sparql` | **eur-lex** (Dz.U. UE L+C) |
 | `disabled.js` | celowo wyłączone (z powodem) | gios, uprp, mkidn, mr, mfgov-2, mgm, nbp, ppiop, ulc, uokik |
 
 > ✅ **Puppeteer usunięty z `crawlers/`** — `gios` i `uprp` wyłączone, helpery
@@ -38,7 +52,7 @@ scraperów Puppeteer na lekkie podejścia API/HTML. Wspólne mechanizmy żyją w
 
 ## 1. Rzeczy do POPRAWY (priorytet)
 
-### 1.1 `eur-lex.js` — ✅ ZROBIONE (daily-view L+C; wcześniej crashowało)
+### 1.1 `eur-lex.js` — ✅ ZROBIONE (od 2026-12 Cellar SPARQL; daily-view za AWS WAF)
 - `crawl()` używa `FEEDS` (linia 12), `SOURCE_NAME` (33) i `MAX` (42), **których
   nikt nie definiuje** → `ReferenceError: FEEDS is not defined` natychmiast po starcie.
   Stałe zostały zgubione przy przepisywaniu (HEAD miał jeszcze wersję Puppeteer).
@@ -109,9 +123,9 @@ rejestrem gov.pl**, lecz dedykowanym hostem `dziennikurzedowy.*.gov.pl`):
 | `msp` | MAP | rejestr gov.pl `pageId=20457209` (`/web/aktywa-panstwowe/du-map`) | ✅ działa |
 | `msport` | MSiT | HTML gov.pl `/web/sport/dzienniki-urzedowe` (podstrony roczne) | ✅ działa |
 | `miir` | MFiPR | `dziennikurzedowy.mfipr.gov.pl` (HTML, `/YYYY/`, `/media/*.pdf`) | ✅ działa |
-| `mpit` | MRiT | `dziennikurzedowy.mrit.gov.pl` (WordPress, `/YYYY-2/`) | ✅ działa |
+| `mpit` | MRiT | rejestr gov.pl `pageId=20466762` (`/web/rozwoj-technologia/du-mrit`, archiwum 2021–2025; dawny WordPress przekierowuje tutaj) | ✅ działa |
 | `mr` | (MRiT) | jak `mpit` — zostawione `disabled()`, by nie dublować | ⏸ wyłączone |
-| `minsro` | MKiŚ | `dziennikurzedowy.mos.gov.pl` (rok→kwartał→akt→PDF `fileadmin/`) | ✅ działa |
+| `minsro` | MKiŚ | `dziennikurzedowy.mos.gov.pl` (rok→kwartał→akt→PDF `fileadmin/`, linki względne `…/index.html`) | ✅ działa |
 | `mkidn` | MKiDN | `bip.mkidn.gov.pl` (HTTP 000), brak rejestru gov.pl | ❌ martwe, `disabled()` |
 
 Pozostali kandydaci (niesprawdzeni — z portalu `dziennikiurzedowe.gov.pl`):

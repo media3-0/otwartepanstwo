@@ -7,36 +7,34 @@
     "build:dev": "./scripts/build.dev.sh",
     "start:prod": "./scripts/start.prod.sh",
     "stop:prod": "./scripts/stop.prod.sh",
-    "build:prod": "./scripts/build.prod.sh"
+    "build:prod": "./scripts/build.prod.sh",
+    "lint": "eslint api public-api fetcher frontend/src",
+    "format": "prettier --write \"{api,public-api,fetcher,frontend/src}/**/*.{js,css}\"",
+    "prepare": "husky || true"
   },
   "lint-staged": {
     "*.{js,jsx}": [
-      "prettier --config ./.prettierrc --write",
-      "eslint --config ./.eslintrc",
-      "git add"
+      "prettier --write",
+      "eslint"
     ],
     "*.{json,css}": [
-      "prettier --config ./.prettierrc --write",
-      "git add"
+      "prettier --write"
     ]
-  },
-  "husky": {
-    "hooks": {
-      "pre-commit": "lint-staged"
-    }
   },
   "author": "Szymon Kaliski <hi@szymonkaliski.com> (http://szymonkaliski.com)",
   "license": "MIT",
   "devDependencies": {
-    "babel-eslint": "^8.2.1",
-    "eslint": "^4.17.0",
-    "eslint-config-node-style-guide": "^3.0.0",
-    "eslint-config-prettier": "^2.9.0",
-    "eslint-plugin-prettier": "^2.6.0",
-    "eslint-plugin-react": "^7.6.1",
-    "husky": "^0.15.0-rc.8",
-    "lint-staged": "^6.1.0",
-    "prettier": "^1.14.0"
+    "@babel/core": "^7.28.0",
+    "@babel/eslint-parser": "^7.28.0",
+    "@babel/plugin-proposal-decorators": "^7.28.0",
+    "@babel/preset-react": "^7.27.1",
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react": "^7.37.5",
+    "globals": "^16.4.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.5.2",
+    "prettier": "^3.6.2"
   },
   "dependencies": {}
 }

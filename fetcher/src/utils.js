@@ -49,7 +49,7 @@ const httpGet = async (uri, headers = {}) => {
 
 const fetchText = async (uri, headers) => (await httpGet(uri, headers)).text();
 
-const fetchJson = async uri => (await httpGet(uri, { Accept: "application/json" })).json();
+const fetchJson = async (uri, headers) => (await httpGet(uri, { Accept: "application/json", ...headers })).json();
 
 // Downloads a binary document as a Buffer.
 const fetchBuffer = async (uri, headers) => Buffer.from(await (await httpGet(uri, headers)).arrayBuffer());

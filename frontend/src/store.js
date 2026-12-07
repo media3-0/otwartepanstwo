@@ -1,5 +1,5 @@
 const { action, observable } = require("mobx");
-const queryString = require("query-string");
+import queryString from "query-string";
 const moment = require("moment");
 
 const history = require("./services/history");

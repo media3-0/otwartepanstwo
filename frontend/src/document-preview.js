@@ -156,10 +156,29 @@ class PDFViewer extends React.Component {
     const pdfContainerRect = this.pdfContainerRef.getBoundingClientRect();
     const textContentRect = textContent && textContent.getBoundingClientRect();
 
-    this.setState({
+    const next = {
       pdfContainerRect: { width: pdfContainerRect.width, height: pdfContainerRect.height },
-      textContentRect: textContent && { width: textContentRect.width, height: textContentRect.height }
-    });
+      textContentRect: textContent ? { width: textContentRect.width, height: textContentRect.height } : null
+    };
+
+    // only re-render when a size actually changed: every render re-runs the text layer, whose success
+    // callback lands here again, so an unconditional setState would loop and keep the layer empty
+    if (
+      JSON.stringify(next) !==
+      JSON.stringify({ pdfContainerRect: this.state.pdfContainerRect, textContentRect: this.state.textContentRect })
+    ) {
+      this.setState(next);
+    }
+  }
+
+  // react-pdf rebuilds the text layer whenever customTextRenderer changes identity,
+  // so keep one function per search phrase instead of a new one on every render
+  textRendererFor(search) {
+    if (!this._textRenderer || this._textRendererSearch !== search) {
+      this._textRendererSearch = search;
+      this._textRenderer = ({ str }) => highlightHtml(str, search);
+    }
+    return this._textRenderer;
   }
 
   cachePdfData(pdf) {
@@ -249,7 +268,7 @@ class PDFViewer extends React.Component {
                 scale={this.state.scale}
                 onRenderSuccess={this.updateViewContainers}
                 onRenderTextLayerSuccess={this.updateViewContainers}
-                customTextRenderer={({ str }) => highlightHtml(str, searchFromUrl)}
+                customTextRenderer={this.textRendererFor(searchFromUrl)}
               />
             </Document>
           </div>

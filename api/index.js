@@ -32,7 +32,12 @@ const upload = multer({
     destination: "/data/uploads/",
     filename: (req, file, cb) => {
       const ext = path.extname(file.originalname || "").toLowerCase();
-      cb(null, `${Date.now()}-${Math.random().toString(36).slice(2, 10)}${ext}`);
+      cb(
+        null,
+        `${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 10)}${ext}`
+      );
     }
   }),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
@@ -179,7 +184,9 @@ const init = async () => {
   // distinct values of one column; a fresh query builder per request (knex builders are mutable)
   const distinctValues = (table, column) =>
     handle(async (req, res) => {
-      const values = await db(table).distinct().pluck(column);
+      const values = await db(table)
+        .distinct()
+        .pluck(column);
       res.json(toClient(values));
     });
 
@@ -368,7 +375,8 @@ const init = async () => {
   // auth and upload errors (express-jwt raises UnauthorizedError, multer raises MulterError)
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
-    if (err.name === "UnauthorizedError") {
+    // UnauthorizedError: bad/missing token; SigningKeyNotFoundError: token signed with an unknown key
+    if (err.name === "UnauthorizedError" || err.name === "SigningKeyNotFoundError") {
       return res.status(401).send({ reason: "invalid or missing token" });
     }
     if (err.name === "MulterError") {

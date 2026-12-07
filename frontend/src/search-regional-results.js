@@ -48,10 +48,12 @@ const columns = ({ search }) => {
 @inject("store")
 @observer
 class SearchResults extends React.Component {
-  constructor() {
-    super();
+  constructor(props) {
+    super(props);
 
-    this.state = { search: { search: "" }, page: 0 };
+    // read the URL right away: the table asks for data (fetchData) before componentDidMount runs,
+    // and an empty search here used to drop ?search= from links (e.g. in subscription emails)
+    this.state = { search: Object.assign({ search: "" }, queryString.parse(props.location.search)), page: 0 };
 
     autoBind(this);
   }

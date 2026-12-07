@@ -92,9 +92,20 @@ a:hover {
   opacity: 0.8;
 }
 
-.react-pdf__Page__canvas {
+/* center the whole page box (canvas + text layer) so the selectable text stays on top of the rendered text */
+.react-pdf__Page {
   margin: 0 auto;
+  width: max-content;
+}
+
+.react-pdf__Page__canvas {
   border: 1px solid #f0f0f0;
+}
+
+/* search hits in the (transparent) text layer: show only the highlight, the canvas shows the text */
+.react-pdf__Page__textContent mark {
+  color: transparent;
+  background-color: rgba(255, 221, 0, 0.45);
 }
 
 /* this needs to be applied only when pdf is out of bounds when zooming */

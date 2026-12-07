@@ -9,3 +9,12 @@ playground/temp/
 
 yarn-error.log
 npm-error.log
+
+# webpack output (built in Docker); index.html and assets/ stay tracked
+frontend/dist/*.js
+frontend/dist/*.mjs
+frontend/dist/*.map
+frontend/dist/*.txt
+
+# local-only compose overrides (e.g. ports for macOS)
+docker/docker-compose.override.yml

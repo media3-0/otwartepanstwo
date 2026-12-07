@@ -1,11 +1,32 @@
 const React = require("react");
 const autoBind = require("react-autobind");
-const { Document, Page } = require("react-pdf");
+const { Document, Page, pdfjs } = require("react-pdf");
+require("react-pdf/dist/Page/TextLayer.css");
+require("react-pdf/dist/Page/AnnotationLayer.css");
+
+// worker file is copied into dist by webpack (copy-webpack-plugin, webpack.common.js)
+pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 const queryString = require("query-string");
 
 const { WrappedSpinner } = require("./loader");
 
 const { buildPdfUrl, formatDate, removeNullKeys } = require("./utils");
+
+const escapeHtml = text =>
+  String(text).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+const escapeRegExp = text => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// react-pdf's customTextRenderer returns an HTML string: escape the PDF text and wrap search hits in <mark>
+const highlightHtml = (str, search) => {
+  if (!search) {
+    return escapeHtml(str);
+  }
+  return String(str)
+    .split(new RegExp(`(${escapeRegExp(search)})`, "gi"))
+    .map((part, idx) => (idx % 2 === 1 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)))
+    .join("");
+};
 
 class SearchPanel extends React.Component {
   constructor(props) {
@@ -227,28 +248,8 @@ class PDFViewer extends React.Component {
                 renderTextLayer={true}
                 scale={this.state.scale}
                 onRenderSuccess={this.updateViewContainers}
-                customTextRenderer={textItem => {
-                  if (searchFromUrl) {
-                    const normalizedSearch = searchFromUrl.toLowerCase();
-                    return textItem.str
-                      .toLowerCase()
-                      .split(normalizedSearch)
-                      .reduce(
-                        (strArray, currentValue, currentIndex) =>
-                          currentIndex === 0
-                            ? [...strArray, currentValue]
-                            : [
-                                ...strArray,
-                                // eslint-disable-next-line react/no-array-index-key
-                                <mark key={currentIndex}>{normalizedSearch}</mark>,
-                                currentValue
-                              ],
-                        []
-                      );
-                  } else {
-                    return textItem.str;
-                  }
-                }}
+                onRenderTextLayerSuccess={this.updateViewContainers}
+                customTextRenderer={({ str }) => highlightHtml(str, searchFromUrl)}
               />
             </Document>
           </div>

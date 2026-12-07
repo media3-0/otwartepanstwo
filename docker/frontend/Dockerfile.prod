@@ -1,37 +1,48 @@
-FROM node:carbon-alpine
+# --- build: bundle the React app with webpack ---
+FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
 
-RUN apk update && apk add --no-cache git openssh
+COPY frontend/package.json frontend/yarn.lock ./
+RUN yarn install --frozen-lockfile --non-interactive
 
 COPY frontend .
 
-# install deps for dev version
-# this allows us to build the webpack prod version
-RUN yarn install --dev
-
-# info on ARG/ENV and build step: https://github.com/docker/compose/issues/1837
-ARG NODE_ENV
-ENV NODE_ENV "$NODE_ENV"
-
+# build-time settings baked into the bundle (webpack DefinePlugin)
 ARG AUTH0_DOMAIN
-ENV AUTH0_DOMAIN "$AUTH0_DOMAIN"
-
 ARG AUTH0_CLIENTID
-ENV AUTH0_CLIENTID "$AUTH0_CLIENTID"
-
 ARG AUTH0_REDIRECT
-ENV AUTH0_REDIRECT "$AUTH0_REDIRECT"
-
 ARG ADMIN_EMAILS
-ENV ADMIN_EMAILS "$ADMIN_EMAILS"
-
 ARG COURTS_URL
-ENV COURTS_URL "$COURTS_URL"
+ENV NODE_ENV=production \
+    AUTH0_DOMAIN=$AUTH0_DOMAIN \
+    AUTH0_CLIENTID=$AUTH0_CLIENTID \
+    AUTH0_REDIRECT=$AUTH0_REDIRECT \
+    ADMIN_EMAILS=$ADMIN_EMAILS \
+    COURTS_URL=$COURTS_URL
 
 RUN yarn build
-RUN yarn global add forever
+
+# --- runtime: tiny express server for dist/ (only express + morgan installed) ---
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends dumb-init \
+  && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+
+WORKDIR /app
+
+COPY frontend/package.json frontend/yarn.lock ./
+RUN yarn install --frozen-lockfile --production --non-interactive && yarn cache clean
+
+COPY frontend/server.js ./
+COPY --from=build /app/dist ./dist
 
 EXPOSE 3000
 
-CMD forever server.js
+USER node
+
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["node", "server.js"]

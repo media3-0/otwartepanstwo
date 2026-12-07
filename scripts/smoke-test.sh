@@ -10,7 +10,7 @@ FAILED=0
 
 # wait until nginx and the APIs answer (the apis wait for postgres first)
 for _ in $(seq 1 60); do
-  if curl -fsS -o /dev/null "$BASE/api/health-check" && curl -fsS -o /dev/null "$BASE/public-api/v1/sources"; then
+  if curl -fs -o /dev/null "$BASE/api/health-check" && curl -fs -o /dev/null "$BASE/public-api/v1/sources"; then
     break
   fi
   sleep 3

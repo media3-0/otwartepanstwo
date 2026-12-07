@@ -3,26 +3,27 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node index.js",
-    "dev": "concurrently 'yarn dev:watch-deps' 'yarn dev:run'",
-    "dev:run": "nodemon -L index.js",
-    "dev:watch-deps": "nodemon -w package.json -x 'yarn install'"
+    "dev": "nodemon -L index.js"
   },
   "author": "Szymon Kaliski <hi@szymonkaliski.com> (http://szymonkaliski.com)",
   "license": "MIT",
   "devDependencies": {
-    "concurrently": "^4.1.2",
-    "nodemon": "^1.19.3"
+    "nodemon": "^3.1.9"
   },
   "dependencies": {
     "change-case-keys": "^0.0.4",
-    "express": "^4.17.1",
-    "express-rate-limit": "^5.0.0",
-    "knex": "^0.19.4",
-    "morgan": "^1.9.1",
-    "pg": "^7.12.1",
-    "swagger-jsdoc": "^3.4.0",
-    "swagger-ui-express": "^4.1.1"
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "knex": "^3.1.0",
+    "morgan": "^1.10.0",
+    "pg": "^8.13.1",
+    "swagger-jsdoc": "^6.2.8",
+    "swagger-ui-express": "^5.0.1"
   }
 }

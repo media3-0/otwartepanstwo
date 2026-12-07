@@ -1,9 +1,15 @@
-FROM node:carbon-alpine
+FROM node:24-bookworm-slim
+
+# Same base as Dockerfile.prod; sources are volume-mounted at /app (see docker-compose.dev.yml).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends dumb-init \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g wait-on@8
 
 WORKDIR /app
-RUN yarn global add wait-on@3.3.0
 
 EXPOSE 4000
 
-# CMD wait-on -l tcp:db:5432 tcp:elasticsearch:9200 && yarn install && yarn dev
-CMD wait-on -l tcp:db:5432 && yarn install && yarn dev
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["sh", "-c", "wait-on -l tcp:db:5432 && yarn install --non-interactive && yarn dev"]

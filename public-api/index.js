@@ -1,6 +1,7 @@
 const express = require("express");
 const knex = require("knex");
 const morgan = require("morgan");
+const path = require("path");
 const swaggerJsdoc = require("swagger-jsdoc");
 const swaggerUi = require("swagger-ui-express");
 
@@ -9,7 +10,8 @@ const PORT = process.env.PORT || 5000;
 const createV1 = require("./v1");
 
 const specs = swaggerJsdoc({
-  swaggerDefinition: {
+  definition: {
+    swagger: "2.0",
     info: {
       title: "OtwartePaństwo API",
       description: "API jest limitowane do 100 zapytań w ciągu 10 minut z tego samego hosta.",
@@ -17,26 +19,36 @@ const specs = swaggerJsdoc({
     },
     basePath: "/public-api/"
   },
-  apis: ["v1.js"]
+  apis: [path.join(__dirname, "v1.js")]
 });
 
-const createDB = () =>
-  new Promise((resolve, reject) => {
-    const db = knex({
-      client: "pg",
-      connection: {
-        host: "db",
-        database: process.env.POSTGRES_DB,
-        user: process.env.POSTGRES_USER,
-        password: process.env.POSTGRES_PASSWORD
-      }
-    });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-    // test connection and callback if ok
-    db.raw("select 1 + 1 as result")
-      .then(() => resolve(db))
-      .catch(e => reject(e));
+const createDB = async () => {
+  const db = knex({
+    client: "pg",
+    connection: {
+      host: process.env.POSTGRES_HOST || "db",
+      database: process.env.POSTGRES_DB,
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD
+    }
   });
+
+  // the port can be open before postgres finishes its first-run init, so retry for a while
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await db.raw("select 1 + 1 as result");
+      return db;
+    } catch (e) {
+      if (attempt >= 30) {
+        throw e;
+      }
+      console.warn(`database not ready (${e.message}), retrying...`);
+      await sleep(2000);
+    }
+  }
+};
 
 const init = async () => {
   const app = express();
@@ -45,7 +57,9 @@ const init = async () => {
   // setup
   app.use(morgan("combined"));
   app.use(express.json());
-  app.set("trust proxy", 1); // needed for express-rate-limit
+  // requests arrive via nginx (and Caddy) on private docker networks: trust those hops so the rate limit
+  // sees the real client address from X-Forwarded-For instead of the proxy address
+  app.set("trust proxy", "loopback, linklocal, uniquelocal");
 
   // v1 api
   app.use("/v1", createV1({ db }));
@@ -58,4 +72,7 @@ const init = async () => {
   });
 };
 
-init();
+init().catch(err => {
+  console.error("public-api failed to start:", err);
+  process.exit(1);
+});

@@ -121,12 +121,15 @@ class ArticleEdit extends React.Component {
       fetch("/api/upload", {
         method: "POST",
         headers: {
-          Accept: "application/json"
+          Accept: "application/json",
+          // the API accepts uploads only from admins
+          Authorization: `Bearer ${localStorage.getItem("id_token")}`
         },
         body: formData
       })
         .then(resp => resp.json())
-        .then(json => resolve({ data: { link: json.filePath } }));
+        .then(json => (json.filePath ? resolve({ data: { link: json.filePath } }) : reject(new Error(json.reason))))
+        .catch(reject);
     });
   }
 

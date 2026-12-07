@@ -1,15 +1,21 @@
-FROM node:carbon-alpine
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends dumb-init \
+  && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+
+RUN npm install -g wait-on@8
 
 WORKDIR /app
+
+COPY public-api/package.json public-api/yarn.lock ./
+RUN yarn install --frozen-lockfile --production --non-interactive && yarn cache clean
+
 COPY public-api .
-
-# info on ARG/ENV and build step: https://github.com/docker/compose/issues/1837
-ARG NODE_ENV
-ENV NODE_ENV "$NODE_ENV"
-
-RUN yarn global add wait-on
-RUN yarn install
 
 EXPOSE 5000
 
-CMD wait-on -l tcp:db:5432 && yarn start
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["sh", "-c", "wait-on -l tcp:db:5432 && exec node index.js"]

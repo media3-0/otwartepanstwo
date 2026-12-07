@@ -4,7 +4,7 @@ const autoBind = require("react-autobind");
 const { Route, Router, Link, Redirect } = require("react-router-dom");
 const { Provider, observer, inject } = require("mobx-react");
 const Store = require("./store");
-const omit = require("lodash.omit");
+const { omit } = require("lodash");
 
 const history = require("./services/history");
 

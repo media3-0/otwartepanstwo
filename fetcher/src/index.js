@@ -1,5 +1,5 @@
 const async = require("async");
-const crypto = require("crypto");
+const crypto = require("crypto"); // node core module
 const fs = require("fs");
 const path = require("path");
 const knex = require("knex");
@@ -112,6 +112,10 @@ const processCrawlers = async ({ db, runCrawlers, itemProps, tableToInsert, runF
         .then(() => {
           logger.info(`${item.sourceName} - #${hash} put into db`);
           callback();
+        })
+        .catch(err => {
+          logger.error(`${item.sourceName} - #${hash} insert failed: ${err.message}`);
+          callback();
         });
 
     db(tableToInsert)
@@ -136,6 +140,7 @@ const processCrawlers = async ({ db, runCrawlers, itemProps, tableToInsert, runF
           } else {
             // This runs only on bulletin
             // insertIntoTable(item.content);
+            callback();
           }
         } else {
           logger.info(`#${hash} exists - updating`);
@@ -146,8 +151,16 @@ const processCrawlers = async ({ db, runCrawlers, itemProps, tableToInsert, runF
             .then(() => {
               logger.info(`${item.sourceName} - #${hash} updated in db`);
               callback();
+            })
+            .catch(err => {
+              logger.error(`${item.sourceName} - #${hash} update failed: ${err.message}`);
+              callback();
             });
         }
+      })
+      .catch(err => {
+        logger.error(`${item.sourceName} - #${hash} lookup failed: ${err.message}`);
+        callback();
       });
   }, 1);
 

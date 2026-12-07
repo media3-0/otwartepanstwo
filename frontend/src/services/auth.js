@@ -1,4 +1,6 @@
-const auth0 = require("auth0-js");
+// auth0-js 10 ships ESM + a UMD build; under webpack the UMD entry does not expose WebAuth,
+// so load the ES module build explicitly (require() of it returns the module namespace)
+const { WebAuth } = require("auth0-js/dist/auth0.min.esm.js");
 
 const history = require("./history");
 
@@ -12,7 +14,7 @@ const getRedirectUri = () => process.env.AUTH0_REDIRECT || `${window.location.or
 class Auth {
   constructor() {
     this.auth0 = hasAuth0Config
-      ? new auth0.WebAuth({
+      ? new WebAuth({
           domain: process.env.AUTH0_DOMAIN,
           clientID: process.env.AUTH0_CLIENTID,
           redirectUri: getRedirectUri(),

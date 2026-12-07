@@ -35,7 +35,7 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     content TEXT,
     content_lower TEXT,
     date DATE,
-    title TEXT, 
+    title TEXT,
     type TEXT,
     source_name TEXT,
     url TEXT,
@@ -61,9 +61,9 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     title TEXT
   );
 
-  CREATE EXTENSION pg_trgm;
-  CREATE INDEX idx_documents_content_lower ON documents USING gin (content_lower gin_trgm_ops);
-  CREATE INDEX idx_documents_content ON documents USING gin (content gin_trgm_ops);
-  CREATE INDEX idx_documents_title ON documents USING gin (title gin_trgm_ops);
+  CREATE EXTENSION IF NOT EXISTS pg_trgm;
+  CREATE INDEX IF NOT EXISTS idx_documents_content_lower ON documents USING gin (content_lower gin_trgm_ops);
+  CREATE INDEX IF NOT EXISTS idx_documents_content ON documents USING gin (content gin_trgm_ops);
+  CREATE INDEX IF NOT EXISTS idx_documents_title ON documents USING gin (title gin_trgm_ops);
 EOSQL
 

@@ -5,8 +5,8 @@ const DIST = path.resolve(__dirname, "dist");
 
 module.exports = Object.assign({}, config, {
   devServer: {
-    publicPath: "/",
-    contentBase: DIST,
+    static: { directory: DIST },
+    devMiddleware: { publicPath: "/" },
     port: 3000,
     host: "0.0.0.0", // for docker
     historyApiFallback: true

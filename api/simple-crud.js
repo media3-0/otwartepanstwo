@@ -1,11 +1,9 @@
-const changeCaseKeys = require("change-case-keys");
 const express = require("express");
 const { pick, mapValues } = require("lodash");
 
 const noMiddleware = (req, res, next) => next();
 
-const toClient = obj => changeCaseKeys(obj, "camelize");
-const toDB = obj => changeCaseKeys(obj, "underscored");
+const { toClient, toDB } = require("./case-keys");
 
 module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields, fieldFormatters = {}, db }) => {
   const router = express.Router();
@@ -22,11 +20,13 @@ module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields,
     db(collection)
       .insert(toDB(toInsert))
       .returning("id")
-      .then(([id]) => {
-        res.send({ ok: true, id });
+      .then(([row]) => {
+        // knex >= 0.95 returns objects from .returning()
+        res.send({ ok: true, id: row && typeof row === "object" ? row.id : row });
       })
       .catch(err => {
-        res.status(500).send(err);
+        console.error(`${collection} query failed:`, err.message);
+        res.status(500).send({ reason: "internal error" });
       });
   });
 
@@ -44,7 +44,8 @@ module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields,
         res.send({ ok: true });
       })
       .catch(err => {
-        res.status(500).send(err);
+        console.error(`${collection} query failed:`, err.message);
+        res.status(500).send({ reason: "internal error" });
       });
   });
 
@@ -58,7 +59,8 @@ module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields,
         res.send({ ok: true });
       })
       .catch(err => {
-        res.status(500).send(err);
+        console.error(`${collection} query failed:`, err.message);
+        res.status(500).send({ reason: "internal error" });
       });
   });
 
@@ -74,7 +76,8 @@ module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields,
         res.send(toClient(result));
       })
       .catch(err => {
-        res.status(500).send(err);
+        console.error(`${collection} query failed:`, err.message);
+        res.status(500).send({ reason: "internal error" });
       });
   });
 
@@ -85,7 +88,8 @@ module.exports = ({ basePath, collection, authMiddleware = noMiddleware, fields,
         res.send(toClient(result));
       })
       .catch(err => {
-        res.status(500).send(err);
+        console.error(`${collection} query failed:`, err.message);
+        res.status(500).send({ reason: "internal error" });
       });
   });
 

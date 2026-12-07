@@ -1,10 +1,7 @@
-const async = require("async");
-const changeCaseKeys = require("change-case-keys");
 const fs = require("fs");
-const mailgun = require("mailgun-js");
 const moment = require("moment");
 const path = require("path");
-const { groupBy, template, flatten, pick } = require("lodash");
+const { groupBy, template } = require("lodash");
 
 const SUBSCRIPTIONS_TABLE = "subscriptions";
 const DOCUMENTS_TABLE = "documents";
@@ -15,74 +12,67 @@ const MAILGUN_HOST = process.env.MAILGUN_HOST || "api.eu.mailgun.net";
 const MAIL_FROM = process.env.MAIL_FROM || (MAILGUN_DOMAIN ? `noreply@${MAILGUN_DOMAIN}` : "noreply@otwartepanstwo.pl");
 const EMAIL_TEMPLATE = fs.readFileSync(path.join(__dirname, "./notification-email.ejs"), { encoding: "utf8" });
 
-const CONCURRENT_USERS = 10;
-const CONCURRENT_PHRASES = 10;
-
 const createEmail = template(EMAIL_TEMPLATE);
 
-const processUserSubscriptions = ({ db, subscriptions }, callback) => {
-  async.mapLimit(
-    subscriptions,
-    CONCURRENT_PHRASES,
-    ({ searchPhrase, documentSource, lastNotify, email }, callback) => {
-      db(DOCUMENTS_TABLE)
-        .select(["date", "title", "source_name"])
-        .where("date", ">", lastNotify)
-        .where(db.raw(`content_lower LIKE '%${searchPhrase}%' or source_name = '${documentSource}'`))
-        .then(newDocument => {
-          callback(null, {
-            newDocument,
-            searchPhrase,
-            documentSource,
-            email,
-            lastNotify
-          });
-        });
-    },
-    (err, results) => {
-      const newResults = results.filter(({ newDocument }) => newDocument.length > 0);
-      callback(err, newResults);
-    }
-  );
+// documents added since the last notification that match one subscription; values are always bound
+// parameters (never pasted into SQL), and phrase + source together mean "phrase within that source",
+// the same as the search page the subscription was made from
+const findNewDocuments = (db, { searchPhrase, documentSource, lastNotify }) => {
+  if (!searchPhrase && !documentSource) {
+    return Promise.resolve([]);
+  }
+
+  let query = db(DOCUMENTS_TABLE)
+    .select(["date", "title", "source_name"])
+    .where("date", ">", lastNotify);
+
+  if (searchPhrase) {
+    query = query.where("content_lower", "like", `%${String(searchPhrase).toLowerCase()}%`);
+  }
+
+  if (documentSource) {
+    query = query.where("source_name", "=", documentSource);
+  }
+
+  return query;
 };
 
-const createNotificationEmail = data => {
-  return createEmail({
-    data: data.map(d => Object.assign({ lastNotifyFormatted: moment(d.lastNotify).format("YYYY-MM-DD") }, d)),
+const createNotificationEmail = matches =>
+  createEmail({
+    data: matches.map(match =>
+      Object.assign({ lastNotifyFormatted: moment(match.lastNotify).format("YYYY-MM-DD") }, match)
+    ),
     mainUrl: MAIN_URL
   });
-};
 
-const updateLastNotifyDates = ({ db, data }, callback) => {
-  const notifyDate = moment().format("YYYY-MM-DD");
-
-  async.map(
-    flatten(data),
-    (data, callback) => {
-      const fields = pick(data, ["searchPhrase", "documentSource", "email"]);
-
-      db(SUBSCRIPTIONS_TABLE)
-        .where(changeCaseKeys(fields, "underscored"))
-        .update(changeCaseKeys({ lastNotify: notifyDate }, "underscored"))
-        .then(callback);
-    },
-    callback
-  );
-};
-
-const sendEmails = ({ emails, mg }, callback) => {
-  async.mapLimit(emails, 2, ({ email, text }) => {
-    mg.messages().send(
-      {
-        from: MAIL_FROM,
-        to: email,
-        subject: "Powiadomienie",
-        text
-      },
-      callback
-    );
+// Mailgun HTTP API (https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages)
+const sendEmail = async ({ to, subject, text }) => {
+  const auth = Buffer.from(`api:${process.env.MAILGUN_API_KEY}`).toString("base64");
+  const response = await fetch(`https://${MAILGUN_HOST}/v3/${encodeURIComponent(MAILGUN_DOMAIN)}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Basic ${auth}` },
+    body: new URLSearchParams({ from: MAIL_FROM, to, subject, text })
   });
+
+  if (!response.ok) {
+    throw new Error(`Mailgun answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  }
 };
+
+const markNotified = (db, subscriptions, notifyDate) =>
+  Promise.all(
+    subscriptions.map(({ email, searchPhrase, documentSource }) =>
+      db(SUBSCRIPTIONS_TABLE)
+        .where({ email })
+        .where(builder =>
+          searchPhrase ? builder.where("search_phrase", searchPhrase) : builder.whereNull("search_phrase")
+        )
+        .where(builder =>
+          documentSource ? builder.where("document_source", documentSource) : builder.whereNull("document_source")
+        )
+        .update({ last_notify: notifyDate })
+    )
+  );
 
 module.exports = async ({ db }) => {
   if (!process.env.MAILGUN_API_KEY || !MAILGUN_DOMAIN) {
@@ -90,53 +80,38 @@ module.exports = async ({ db }) => {
     return;
   }
 
-  const config = {
-    host: MAILGUN_HOST,
-    apiKey: process.env.MAILGUN_API_KEY,
-    domain: MAILGUN_DOMAIN
-  };
+  const notifyDate = moment().format("YYYY-MM-DD");
 
-  const mg = mailgun(config);
+  const rows = await db(SUBSCRIPTIONS_TABLE).select(["email", "search_phrase", "document_source", "last_notify"]);
+  const subscriptions = rows.map(row => ({
+    email: row.email,
+    searchPhrase: row.search_phrase,
+    documentSource: row.document_source,
+    lastNotify: row.last_notify
+  }));
 
-  return new Promise((resolve, reject) => {
-    db(SUBSCRIPTIONS_TABLE)
-      .select(["email", "search_phrase", "document_source", "last_notify"])
-      .then(subscriptions => {
-        const userSubscriptions = Object.entries(groupBy(subscriptions, "email")).map(
-          ([_, userSubscriptions]) => userSubscriptions
-        );
+  // one email per user, listing every subscription that has new documents
+  for (const [email, userSubscriptions] of Object.entries(groupBy(subscriptions, "email"))) {
+    try {
+      const matches = [];
 
-        async.mapLimit(
-          userSubscriptions,
-          CONCURRENT_USERS,
-          (userSubscriptions, callback) => {
-            const subscriptions = changeCaseKeys(userSubscriptions, "camelize");
+      for (const subscription of userSubscriptions) {
+        const newDocuments = await findNewDocuments(db, subscription);
+        if (newDocuments.length > 0) {
+          matches.push(Object.assign({ newDocument: newDocuments }, subscription));
+        }
+      }
 
-            processUserSubscriptions({ db, subscriptions }, callback);
-          },
-          (err, results) => {
-            if (err) {
-              return reject(err);
-            }
+      if (matches.length === 0) {
+        continue;
+      }
 
-            if (!results || flatten(results).length === 0) {
-              return resolve();
-            }
-
-            const emails = results.filter(data => data && data.length > 0).map(data => ({
-              email: data[0].email,
-              text: createNotificationEmail(data)
-            }));
-
-            sendEmails({ emails, mg }, err => {
-              if (err) {
-                console.log("mailgun error", err);
-              } else {
-                updateLastNotifyDates({ db, data: results }, () => resolve());
-              }
-            });
-          }
-        );
-      });
-  });
+      await sendEmail({ to: email, subject: "Powiadomienie", text: createNotificationEmail(matches) });
+      await markNotified(db, matches, notifyDate);
+    } catch (err) {
+      // one failing address must not stop the others; it is retried on the next run
+      // (no address in the log: it is personal data)
+      console.error("subscription email failed:", err.message);
+    }
+  }
 };

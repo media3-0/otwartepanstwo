@@ -1,6 +1,6 @@
 const j = require("joi");
 
-const DATE_SCHEMA = j.string().regex(/^[1-9]{1}[0-9]{3}[-]{1}[0-9]{2}[-]{1}[0-9]{2}$/g);
+const DATE_SCHEMA = j.string().pattern(/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/);
 
 const STANDARD_ENTITY_SCHEMA = j.object().keys({
   title: j.string().required(),

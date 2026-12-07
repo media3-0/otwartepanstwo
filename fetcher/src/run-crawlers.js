@@ -1,6 +1,5 @@
 const { fork } = require("child_process");
 const async = require("async");
-const j = require("joi");
 const { EventEmitter } = require("events");
 const moment = require("moment");
 
@@ -55,13 +54,12 @@ module.exports = ({ crawlersUrls, entitySchema }) => () => {
         setNewTimer(child);
 
         data.forEach(d => {
-          j.validate(d, entitySchema, err => {
-            if (err) {
-              logger.warn(`The crawled entity is not valid with the schema. Error: ${err}`, d);
-            } else {
-              emitter.emit("data", d);
-            }
-          });
+          const { error } = entitySchema.validate(d);
+          if (error) {
+            logger.warn(`The crawled entity is not valid with the schema. Error: ${error.message}`, d);
+          } else {
+            emitter.emit("data", d);
+          }
         });
       });
 

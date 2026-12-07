@@ -16,7 +16,7 @@ AUTH0_REDIRECT=...    # redirect (callback) for auth0
 MAILGUN_API_KEY=...   # api key for mailgun
 MAILGUN_DOMAIN=...    # domain for mailgun
 
-ADMIN_EMAILS=...      # list of emails that grants access to admin panel
+ADMIN_EMAILS=...      # comma-separated emails with admin access (admin panel, writing articles, image uploads)
 ```
 
 Optional keys:
@@ -57,9 +57,13 @@ crawling still works; subscription emails are skipped with a warning.
 
 Chromium is not installed: the active crawlers use plain HTTP/JSON/HTML. The dormant bulletin and
 regional crawlers (`fetcher/src/crawlers-bulletin`, `crawlers-regional`, commented out in
-`fetcher/src/index.js`) still use Puppeteer — re-enabling them needs Chromium in the image
-(`apt-get install chromium`, then `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`) or a migration
-off Puppeteer like the other crawlers.
+`fetcher/src/index.js`) still use Puppeteer, which is no longer a dependency — re-enabling them needs
+`yarn add puppeteer` in `fetcher/` and Chromium in the image (`apt-get install chromium`, then
+`PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`), or a migration off Puppeteer like the other crawlers.
+
+Subscription emails go through the Mailgun HTTP API (plain `fetch`, no SDK). Each user gets one email
+listing the subscriptions with new documents; a subscription with both a phrase and a source matches
+the phrase within that source, like the search page it was created from.
 
 ## prod run
 1. setup Docker with Docker Compose v2.24+ on your prod machine
@@ -67,9 +71,34 @@ off Puppeteer like the other crawlers.
 3. run `./scripts/build.prod.sh`
 4. run `./scripts/start.prod.sh -d` (drop `-d` to stay attached)
 5. after updates, please stop docker (`./scripts/stop.prod.sh`), and run again from step 3.
+6. check the running stack: `./scripts/smoke-test.sh http://localhost` (the same check runs in CI)
+
+All services run on Node 24 (`node:24-bookworm-slim`), the database on Postgres 17.
+`ADMIN_EMAILS` is enforced by the API as well: only those accounts can write articles and upload images.
+
+### upgrading an existing installation (Postgres 10 → 17)
+
+Installations created before December 2026 keep a Postgres 10 data directory in `docker/data/db`,
+which Postgres 17 cannot open. Migrate it once, after pulling the new code:
+
+```bash
+./scripts/upgrade-postgres.sh   # stops the stack, dumps, restores into 17, compares row counts
+./scripts/build.prod.sh
+./scripts/start.prod.sh -d
+```
+
+The old directory is kept as `docker/data/db-pg10-backup-<date>` (plus the dump in
+`docker/data/pg-upgrade-<date>/`); remove both once everything works. If anything fails the script
+puts the old directory back, so the previous version can still be started.
 
 Only the web entrypoint is published on the host (port 80, or 80/443 with HTTPS). Postgres listens on
 `127.0.0.1:5432` only; frontend, api and public-api are reachable just through nginx.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and push to `master`: it validates the compose
+files and the Caddyfile, runs ShellCheck on the scripts, builds all images, starts the prod stack and
+runs `scripts/smoke-test.sh` against it.
 
 ## custom domain + HTTPS
 

@@ -1,9 +1,8 @@
-FROM node:carbon-alpine
+FROM node:24-bookworm-slim
 
-RUN apk update && apk add --no-cache bash git openssh
-
+# sources are volume-mounted at /app (see docker-compose.dev.yml)
 WORKDIR /app
 
 EXPOSE 3000
 
-CMD yarn install && yarn dev
+CMD ["sh", "-c", "yarn install --non-interactive && yarn dev"]

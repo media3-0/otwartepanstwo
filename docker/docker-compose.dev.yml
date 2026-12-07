@@ -1,5 +1,3 @@
-version: "3"
-
 services:
   server:
     build:
@@ -50,6 +48,7 @@ services:
       - AUTH0_DOMAIN # env passed from shell
       - AUTH0_CLIENTID # env passed from shell
       - AUTH0_REDIRECT # env passed from shell
+      - ADMIN_EMAILS # env passed from shell; only these accounts may write articles/upload images
     volumes:
       - ./../api:/app
       - /app/node_modules # prefer container's node_modules instead of volume-mounted ones
@@ -103,7 +102,7 @@ services:
       - db
 
   db:
-    image: postgres:10
+    image: postgres:17
     environment:
       - POSTGRES_PASSWORD # env passed from shell
       - POSTGRES_USER # env passed from shell
